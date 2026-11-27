@@ -41,7 +41,7 @@ const ROUTES = {
     ['report', '📣', 'דיווח'], ['messages', '💬', 'הודעות'],
   ],
 };
-const COMING = { schedule: 4, shifts: 4, tasks: 2, report: 2, reports: 5, messages: 3 };
+const COMING = { schedule: 4, shifts: 4, reports: 5, messages: 3 };
 
 function currentRoute() {
   const r = location.hash.slice(1);
@@ -109,6 +109,8 @@ function renderShell() {
   const view = document.getElementById('view');
   if (route === 'home') return viewHome(view);
   if (route === 'employees') return viewEmployees(view);
+  if (route === 'tasks') return me.role === 'manager' ? viewManagerTasks(view) : viewMyTasks(view);
+  if (route === 'report') return viewReport(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -122,25 +124,31 @@ function installCard() {
     ${!isIOS() ? '<button class="btn sun" id="install">התקנת האפליקציה</button>' : ''}</section>`;
 }
 
-const ACTIONS = { 'employee.created': 'הוסיף עובד', 'employee.updated': 'עדכן פרטי עובד' };
+const ACTIONS = {
+  'employee.created': 'הוסיף/ה עובד', 'employee.updated': 'עדכן/ה פרטי עובד',
+  'task.created': 'יצר/ה משימה', 'task.done': 'ביצע/ה', 'task.reopened': 'החזיר/ה לביצוע',
+  'report.problem': 'דיווח/ה על בעיה', 'report.shortage': 'דיווח/ה על חוסר', 'report.damaged': 'דיווח/ה על מוצר פגום',
+  'report.received': 'קלט/ה סחורה', 'report.handled': 'סימן/ה דיווח כמטופל',
+};
 
 async function viewHome(view) {
   view.innerHTML = installCard() + (me.role === 'manager'
     ? `<section class="card"><div class="row"><h2>פעילות אחרונה</h2><a class="chip brand" href="#employees">ניהול עובדים</a></div><div id="feed" class="muted">טוען…</div></section>`
-    : `<section class="card"><h2>ברוכים הבאים</h2><p class="muted" style="margin:0">כאן יופיעו המשמרת, המשימות וההודעות שלך. המסכים נבנים בשלבים הבאים.</p></section>`);
+    : `<section class="card" id="mytasks"><h2>המשימות שלי היום</h2><p class="muted">טוען…</p></section>`);
   const ib = document.getElementById('install');
   if (ib) ib.onclick = async () => {
     if (!installEvent) return toast('פתחו את תפריט הדפדפן ובחרו "התקנת אפליקציה"');
     installEvent.prompt(); installEvent = null;
   };
-  if (me.role !== 'manager') return;
+  if (me.role !== 'manager') return renderTodayTasks(document.getElementById('mytasks'));
+  await managerSummary(view);
   const { data } = await sb.from('activity_log').select('action, created_at, details, actor:profiles(full_name)')
     .order('created_at', { ascending: false }).limit(10);
   const feed = document.getElementById('feed');
   if (!feed) return;
   feed.innerHTML = data?.length
     ? data.map(a => `<div class="row" style="justify-content:flex-start"><span class="chip brand">${fmtTime(a.created_at)}</span>
-        <span>${esc(a.actor?.full_name || '—')} ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name ? ': ' + esc(a.details.full_name) : ''}</span></div>`).join('')
+        <span>${esc(a.actor?.full_name || '—')} ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name || a.details?.title ? ': ' + esc(a.details.full_name || a.details.title) : ''}${a.details?.photo ? ' 📷' : ''}</span></div>`).join('')
     : 'עדיין אין פעילות. התחילו בהוספת עובדים.';
 }
 
@@ -214,4 +222,341 @@ function employeeDialog(p, done) {
       btn.disabled = false;
     }
   };
+}
+
+// ================= שלב 2: משימות, דיווחים ותמונות =================
+const todayIL = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+const hm = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
+const isLate = t => t.status === 'open' && t.due_at && new Date(t.due_at) < new Date();
+const WEEKDAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+
+let namesCache = null, shiftsCache = null;
+async function names() {
+  if (!namesCache) {
+    const { data } = await sb.from('staff_names').select('id, full_name, role, active').order('full_name');
+    namesCache = Object.fromEntries((data || []).map(p => [p.id, p]));
+  }
+  return namesCache;
+}
+async function shiftTypes() {
+  if (!shiftsCache) {
+    const { data } = await sb.from('shift_types').select('*').eq('active', true).order('sort');
+    shiftsCache = data || [];
+  }
+  return shiftsCache;
+}
+const nameOf = (map, id) => map[id]?.full_name || '—';
+
+// תמונה: הקטנה בטלפון ל-1280 פיקסלים ו-JPEG לפני ההעלאה (בערך 150KB)
+async function compressImage(file) {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) return file;
+  const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', 0.72));
+}
+async function uploadPhoto(file) {
+  const blob = await compressImage(file);
+  const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+  if (error) throw new Error('העלאת התמונה נכשלה. נסו שוב.');
+  return path;
+}
+async function photoUrls(paths) {
+  paths = [...new Set(paths.filter(Boolean))];
+  if (!paths.length) return {};
+  const { data } = await sb.storage.from('photos').createSignedUrls(paths, 3600);
+  return Object.fromEntries((data || []).map(x => [x.path, x.signedUrl]));
+}
+const photoField = (id, label) => `<label for="${id}">${label}
+  <input id="${id}" type="file" accept="image/*" capture="environment"></label><img id="${id}-prev" class="thumb-lg" hidden alt="">`;
+function bindPreview(root, id) {
+  const inp = root.querySelector('#' + id), img = root.querySelector('#' + id + '-prev');
+  inp.onchange = () => { const f = inp.files[0]; img.hidden = !f; if (f) img.src = URL.createObjectURL(f); };
+}
+
+// ---------- רשימת משימות ----------
+function whoFor(t, map, shifts) {
+  if (t.assignee_id) return nameOf(map, t.assignee_id);
+  const s = shifts.find(x => x.id === t.shift_type_id);
+  return s ? `משמרת ${s.name}` : 'כל העובדים';
+}
+function taskRow(t, map, shifts, urls = {}) {
+  const done = t.status === 'done';
+  const meta = done
+    ? `בוצע ${hm(t.done_at)} · ${esc(nameOf(map, t.done_by))}${t.note ? ' · 💬' : ''}`
+    : `${t.due_at ? 'יעד ' + hm(t.due_at) : 'ללא שעת יעד'} · ${esc(whoFor(t, map, shifts))}${t.requires_photo ? ' · 📷 נדרשת תמונה' : ''}`;
+  return `<button class="item task" data-id="${t.id}">
+    <span class="box ${done ? 'on' : ''}" aria-hidden="true">${done ? '✓' : ''}</span>
+    <span class="who"><b>${esc(t.title)}</b><span>${meta}</span></span>
+    ${isLate(t) ? '<span class="chip bad">באיחור</span>' : ''}
+    ${urls[t.photo_path] ? `<img class="thumb" src="${esc(urls[t.photo_path])}" alt="תמונת ביצוע">` : ''}
+  </button>`;
+}
+const sortTasks = ts => ts.sort((a, b) => (a.status === 'done') - (b.status === 'done')
+  || (a.due_at || '9').localeCompare(b.due_at || '9'));
+
+async function fetchTasks(date) {
+  await sb.rpc('generate_tasks', { p_date: date });
+  const { data, error } = await sb.from('tasks').select('*').eq('task_date', date);
+  if (error) throw error;
+  return sortTasks(data);
+}
+
+async function renderTodayTasks(box, { title = 'המשימות שלי היום' } = {}) {
+  if (!box) return;
+  try {
+    const [tasks, map, shifts] = await Promise.all([fetchTasks(todayIL()), names(), shiftTypes()]);
+    const done = tasks.filter(t => t.status === 'done').length;
+    const pct = tasks.length ? Math.round(done / tasks.length * 100) : 0;
+    box.innerHTML = `<div class="row"><h2>${title}</h2><span class="chip ok">${done} / ${tasks.length}</span></div>
+      <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+      <div class="list">${tasks.length ? tasks.map(t => taskRow(t, map, shifts)).join('') : '<p class="muted">אין משימות להיום 🎉</p>'}</div>`;
+    box.querySelector('.list').onclick = e => {
+      const b = e.target.closest('.item');
+      if (b) taskDialog(tasks.find(t => t.id == b.dataset.id), map, shifts, () => renderTodayTasks(box, { title }));
+    };
+  } catch { box.innerHTML = '<p class="err">לא הצלחנו לטעון את המשימות</p>'; }
+}
+
+function viewMyTasks(view) {
+  view.innerHTML = '<section class="card" id="mytasks"><p class="muted">טוען…</p></section>';
+  renderTodayTasks(document.getElementById('mytasks'), { title: 'המשימות של היום' });
+}
+
+async function taskDialog(t, map, shifts, done) {
+  const urls = await photoUrls([t.photo_path]);
+  const isDone = t.status === 'done';
+  const d = openDialog(`<form class="card" id="tf">
+    <div class="row"><h2>${esc(t.title)}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    ${t.description ? `<p style="margin:0;white-space:pre-line">${esc(t.description)}</p>` : ''}
+    <p class="muted" style="margin:0">${t.due_at ? 'יעד ' + hm(t.due_at) + ' · ' : ''}${esc(whoFor(t, map, shifts))}
+      ${isLate(t) ? ' <span class="chip bad">באיחור</span>' : ''}</p>
+    ${isDone ? `<p class="chip ok" style="justify-self:start;margin:0">בוצע ${hm(t.done_at)} ע״י ${esc(nameOf(map, t.done_by))}</p>` : ''}
+    ${urls[t.photo_path] ? `<img class="thumb-lg" src="${esc(urls[t.photo_path])}" alt="תמונת ביצוע">` : ''}
+    ${isDone ? (t.note ? `<p style="margin:0">💬 ${esc(t.note)}</p>` : '') : `
+      ${photoField('tphoto', t.requires_photo ? 'תמונת הוכחה (חובה)' : 'תמונה (לא חובה)')}
+      <label for="tnote">הערה<textarea id="tnote" rows="2">${esc(t.note)}</textarea></label>`}
+    <p class="err" id="terr"></p>
+    ${isDone ? '<button class="ghost" id="treopen" type="button">החזרה לביצוע</button>' : '<button class="btn sun block" id="tsave">סימון כבוצע</button>'}
+    ${me.role === 'manager' ? '<button class="ghost danger" id="tdel" type="button">מחיקת המשימה</button>' : ''}
+  </form>`);
+  const err = d.querySelector('#terr');
+  const act = async (fn, okMsg) => {
+    d.querySelectorAll('button').forEach(b => (b.disabled = true));
+    try { await fn(); d.close(); toast(okMsg); done(); }
+    catch (e) { err.textContent = e.message; d.querySelectorAll('button').forEach(b => (b.disabled = false)); }
+  };
+  if (!isDone) {
+    bindPreview(d, 'tphoto');
+    d.querySelector('#tf').onsubmit = e => {
+      e.preventDefault();
+      act(async () => {
+        const file = d.querySelector('#tphoto').files[0];
+        if (t.requires_photo && !file && !t.photo_path) throw new Error('צריך לצרף תמונה לפני הסימון');
+        const photo_path = file ? await uploadPhoto(file) : t.photo_path;
+        const { error } = await sb.from('tasks').update({ status: 'done', note: d.querySelector('#tnote').value.trim() || null, photo_path }).eq('id', t.id);
+        if (error) throw new Error(error.message.includes('תמונה') ? 'המשימה דורשת תמונה' : 'השמירה נכשלה. נסו שוב.');
+      }, 'כל הכבוד! המשימה סומנה כבוצעה ✓');
+    };
+  } else {
+    d.querySelector('#treopen').onclick = () => act(async () => {
+      const { error } = await sb.from('tasks').update({ status: 'open' }).eq('id', t.id);
+      if (error) throw new Error('הפעולה נכשלה');
+    }, 'המשימה הוחזרה לביצוע');
+  }
+  const del = d.querySelector('#tdel');
+  if (del) del.onclick = () => {
+    if (del.dataset.sure) return act(async () => {
+      const { error } = await sb.from('tasks').delete().eq('id', t.id);
+      if (error) throw new Error('המחיקה נכשלה');
+    }, 'המשימה נמחקה');
+    del.dataset.sure = 1; del.textContent = 'ללחוץ שוב לאישור המחיקה';
+  };
+}
+
+function openDialog(html) {
+  const d = document.createElement('dialog');
+  d.innerHTML = html;
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  d.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => d.close()));
+  d.showModal();
+  return d;
+}
+
+// ---------- משימות – מנהל ----------
+async function viewManagerTasks(view, date = todayIL()) {
+  view.innerHTML = `<section class="card">
+      <div class="row"><h2>משימות</h2><button class="btn sun" id="newtask">+ משימה חדשה</button></div>
+      <label for="tdate" class="row" style="justify-content:flex-start">תאריך <input id="tdate" type="date" value="${date}" style="width:auto"></label>
+      <div class="list" id="tlist"><p class="muted">טוען…</p></div></section>
+    <section class="card"><h2>משימות חוזרות</h2><div class="list" id="tpl"><p class="muted">טוען…</p></div></section>`;
+  const reload = () => viewManagerTasks(view, document.getElementById('tdate')?.value || date);
+  document.getElementById('tdate').onchange = e => viewManagerTasks(view, e.target.value);
+  document.getElementById('newtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), reload);
+  const [tasks, map, shifts, tpl] = await Promise.all([
+    fetchTasks(date).catch(() => null), names(), shiftTypes(),
+    sb.from('task_templates').select('*').order('active', { ascending: false }).order('title').then(r => r.data || []),
+  ]);
+  const list = document.getElementById('tlist');
+  if (!list) return;
+  if (!tasks) list.innerHTML = '<p class="err">לא הצלחנו לטעון את המשימות</p>';
+  else {
+    const urls = await photoUrls(tasks.map(t => t.photo_path));
+    const done = tasks.filter(t => t.status === 'done').length;
+    list.innerHTML = tasks.length
+      ? `<p class="muted" style="margin:0 0 4px">${done} מתוך ${tasks.length} בוצעו · ${tasks.filter(isLate).length} באיחור</p>` + tasks.map(t => taskRow(t, map, shifts, urls)).join('')
+      : '<p class="muted">אין משימות בתאריך הזה</p>';
+    list.onclick = e => {
+      const b = e.target.closest('.item');
+      if (b) taskDialog(tasks.find(t => t.id == b.dataset.id), map, shifts, reload);
+    };
+  }
+  const tl = document.getElementById('tpl');
+  tl.innerHTML = tpl.length ? tpl.map(t => `<div class="item" style="cursor:default">
+      <span class="who"><b>${esc(t.title)}</b><span>${t.recurrence === 'daily' ? 'כל יום' : 'כל שבוע: ' + t.weekdays.map(i => WEEKDAYS[i]).join(' ')}
+        ${t.due_time ? ' · יעד ' + t.due_time.slice(0, 5) : ''} · ${esc(whoFor(t, map, shifts))}${t.requires_photo ? ' · 📷' : ''}</span></span>
+      <button class="ghost" data-tpl="${t.id}" data-on="${t.active}">${t.active ? 'השהיה' : 'הפעלה'}</button></div>`).join('')
+    : '<p class="muted">עדיין אין משימות חוזרות. אפשר ליצור אותן בכפתור "משימה חדשה".</p>';
+  tl.onclick = async e => {
+    const b = e.target.closest('[data-tpl]');
+    if (!b) return;
+    b.disabled = true;
+    await sb.from('task_templates').update({ active: b.dataset.on !== 'true' }).eq('id', b.dataset.tpl);
+    toast(b.dataset.on === 'true' ? 'המשימה החוזרת הושהתה' : 'המשימה החוזרת הופעלה');
+    reload();
+  };
+}
+
+function newTaskDialog(map, shifts, done) {
+  const emps = Object.values(map).filter(p => p.active);
+  const d = openDialog(`<form class="card" id="nf">
+    <div class="row"><h2>משימה חדשה</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <label for="ntitle">מה צריך לעשות?<input id="ntitle" required placeholder="למשל: ניקוי אקווריום 3"></label>
+    <label for="ndesc">פירוט (לא חובה)<textarea id="ndesc" rows="2"></textarea></label>
+    <div class="grid2">
+      <label for="nrec">תדירות<select id="nrec"><option value="once">חד-פעמית</option><option value="daily">כל יום</option><option value="weekly">כל שבוע</option></select></label>
+      <label for="ndate" id="ndatew">תאריך<input id="ndate" type="date" value="${todayIL()}"></label>
+      <label for="ntime">שעת יעד<input id="ntime" type="time"></label>
+      <label for="nwho">למי<select id="nwho">
+        <option value="">כל העובדים</option>
+        <optgroup label="משמרת">${shifts.map(s => `<option value="s:${s.id}">משמרת ${esc(s.name)} (${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)})</option>`).join('')}</optgroup>
+        <optgroup label="עובד">${emps.map(p => `<option value="p:${p.id}">${esc(p.full_name)}</option>`).join('')}</optgroup>
+      </select></label>
+    </div>
+    <fieldset id="ndays" class="days" hidden><legend>באילו ימים</legend>
+      ${WEEKDAYS.map((w, i) => `<label class="check" for="nd${i}"><input type="checkbox" id="nd${i}" value="${i}">${w}</label>`).join('')}</fieldset>
+    <label class="check" for="nphoto"><input type="checkbox" id="nphoto"> לדרוש תמונה כהוכחת ביצוע</label>
+    <p class="err" id="nerr"></p>
+    <button class="btn block" id="nsave">שליחת המשימה</button>
+  </form>`);
+  const rec = d.querySelector('#nrec');
+  rec.onchange = () => { d.querySelector('#ndays').hidden = rec.value !== 'weekly'; d.querySelector('#ndatew').hidden = rec.value !== 'once'; };
+  d.querySelector('#nf').onsubmit = async e => {
+    e.preventDefault();
+    const q = id => d.querySelector('#' + id);
+    const who = q('nwho').value;
+    const base = {
+      title: q('ntitle').value.trim(), description: q('ndesc').value.trim() || null, requires_photo: q('nphoto').checked,
+      assignee_id: who.startsWith('p:') ? who.slice(2) : null, shift_type_id: who.startsWith('s:') ? +who.slice(2) : null,
+    };
+    const time = q('ntime').value;
+    const days = [...d.querySelectorAll('#ndays input:checked')].map(i => +i.value);
+    if (rec.value === 'weekly' && !days.length) return (q('nerr').textContent = 'בחרו לפחות יום אחד');
+    q('nsave').disabled = true;
+    let error;
+    if (rec.value === 'once') {
+      const date = q('ndate').value || todayIL();
+      ({ error } = await sb.from('tasks').insert({ ...base, task_date: date, due_at: time ? new Date(`${date}T${time}`).toISOString() : null }));
+    } else {
+      ({ error } = await sb.from('task_templates').insert({ ...base, recurrence: rec.value, weekdays: days, due_time: time || null }));
+      if (!error) await sb.rpc('generate_tasks', { p_date: todayIL() });
+    }
+    if (error) { q('nerr').textContent = 'השמירה נכשלה. נסו שוב.'; q('nsave').disabled = false; return; }
+    d.close();
+    toast('המשימה נשלחה');
+    done();
+  };
+}
+
+// ---------- סיכום ודיווחים פתוחים – לוח הבקרה ----------
+const KINDS = { problem: ['⚠️', 'בעיה בחנות'], shortage: ['📦', 'חוסר במלאי'], damaged: ['💔', 'מוצר פגום'], received: ['🚚', 'סחורה שהתקבלה'] };
+
+async function managerSummary(view) {
+  const [tasks, reps, map] = await Promise.all([
+    fetchTasks(todayIL()).catch(() => []),
+    sb.from('reports').select('*').eq('status', 'open').order('created_at', { ascending: false }).limit(20).then(r => r.data || []),
+    names(),
+  ]);
+  const done = tasks.filter(t => t.status === 'done').length;
+  const pct = tasks.length ? Math.round(done / tasks.length * 100) : 0;
+  const urls = await photoUrls(reps.map(r => r.photo_path));
+  view.insertAdjacentHTML('afterbegin', `
+    <section class="kpis">
+      <a class="kpi" href="#tasks"><b>${pct}%</b><span>ביצוע משימות היום (${done}/${tasks.length})</span></a>
+      <a class="kpi" href="#tasks"><b class="${tasks.some(isLate) ? 't-bad' : ''}">${tasks.filter(isLate).length}</b><span>משימות באיחור</span></a>
+      <div class="kpi"><b class="${reps.length ? 't-warn' : ''}">${reps.length}</b><span>דיווחים פתוחים</span></div>
+    </section>
+    <section class="card"><h2>דיווחים פתוחים</h2><div class="list" id="openreps">${reps.length ? reps.map(r => reportRow(r, map, urls, true)).join('') : '<p class="muted">אין דיווחים פתוחים</p>'}</div></section>`);
+  document.getElementById('openreps').onclick = async e => {
+    const b = e.target.closest('[data-handle]');
+    if (!b) return;
+    b.disabled = true;
+    const { error } = await sb.from('reports').update({ status: 'handled' }).eq('id', b.dataset.handle);
+    if (error) { b.disabled = false; return toast('הפעולה נכשלה'); }
+    toast('הדיווח סומן כמטופל');
+    renderShell();
+  };
+}
+
+function reportRow(r, map, urls, manage) {
+  const [icon, label] = KINDS[r.kind];
+  return `<div class="item" style="cursor:default">
+    <span class="avatar" aria-hidden="true">${icon}</span>
+    <span class="who"><b>${esc(r.title)}${r.quantity ? ' · ' + esc(r.quantity) : ''}</b>
+      <span>${label} · ${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)}${r.details ? ' · ' + esc(r.details) : ''}</span></span>
+    ${urls[r.photo_path] ? `<a href="${esc(urls[r.photo_path])}" target="_blank" rel="noopener"><img class="thumb" src="${esc(urls[r.photo_path])}" alt="תמונה מהדיווח"></a>` : ''}
+    ${manage ? `<button class="ghost" data-handle="${r.id}">טופל</button>` : `<span class="chip ${r.status === 'handled' ? 'ok' : 'brand'}">${r.status === 'handled' ? 'טופל' : 'פתוח'}</span>`}
+  </div>`;
+}
+
+// ---------- דיווח – עובד ----------
+async function viewReport(view) {
+  view.innerHTML = `<form class="card" id="rf">
+      <h2>דיווח חדש</h2>
+      <fieldset class="kinds"><legend class="sr">סוג הדיווח</legend>
+        ${Object.entries(KINDS).map(([k, [i, l]], n) => `<label class="kind" for="rk-${k}"><input type="radio" name="rk" id="rk-${k}" value="${k}" ${n ? '' : 'checked'}><span>${i}</span>${l}</label>`).join('')}
+      </fieldset>
+      <label for="rtitle">מה קרה / איזה מוצר?<input id="rtitle" required placeholder="למשל: חול לחתולים 10 ק״ג"></label>
+      <label for="rqty">כמות (לא חובה)<input id="rqty" placeholder="למשל: 3 שקים"></label>
+      <label for="rdet">פירוט (לא חובה)<textarea id="rdet" rows="2"></textarea></label>
+      ${photoField('rphoto', 'תמונה (לא חובה)')}
+      <p class="err" id="rerr"></p>
+      <button class="btn sun block" id="rsave">שליחת הדיווח</button>
+    </form>
+    <section class="card"><h2>הדיווחים האחרונים שלי</h2><div class="list" id="myreps"><p class="muted">טוען…</p></div></section>`;
+  bindPreview(view, 'rphoto');
+  document.getElementById('rf').onsubmit = async e => {
+    e.preventDefault();
+    const q = id => document.getElementById(id), btn = q('rsave');
+    btn.disabled = true; q('rerr').textContent = '';
+    try {
+      const file = q('rphoto').files[0];
+      const photo_path = file ? await uploadPhoto(file) : null;
+      const { error } = await sb.from('reports').insert({
+        kind: view.querySelector('input[name=rk]:checked').value, title: q('rtitle').value.trim(),
+        quantity: q('rqty').value.trim() || null, details: q('rdet').value.trim() || null, photo_path, created_by: me.id,
+      });
+      if (error) throw new Error('השליחה נכשלה. נסו שוב.');
+      toast('הדיווח נשלח למנהל');
+      viewReport(view);
+    } catch (err) { q('rerr').textContent = err.message; btn.disabled = false; }
+  };
+  const [{ data }, map] = await Promise.all([
+    sb.from('reports').select('*').eq('created_by', me.id).order('created_at', { ascending: false }).limit(10), names()]);
+  const box = document.getElementById('myreps');
+  if (box) box.innerHTML = data?.length ? data.map(r => reportRow(r, map, {}, false)).join('') : '<p class="muted">עדיין לא שלחת דיווחים</p>';
 }
