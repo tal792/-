@@ -90,6 +90,7 @@ async function onSession(session) {
   me = data;
   renderShell();
   startLive();
+  pushOnboarding();
 }
 
 // ---------- כניסה ----------
@@ -1137,4 +1138,33 @@ function pushCard(after) {
   if (Notification.permission === 'granted') enable();
   else if (Notification.permission === 'denied') set('ההתראות חסומות. אפשרו התראות לאתר בהגדרות הדפדפן או הטלפון, ואז לחצו כאן.', true, 'ניסיון נוסף');
   else set('קבלו התראה כשהמשמרת מתחילה וכשהיא נגמרת', true);
+}
+
+// בכניסה: אם ההתראות עוד לא הופעלו במכשיר, מבקשים מהעובד להפעיל (נדרשת לחיצה אחת שלו)
+function pushOnboarding() {
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  try { if (sessionStorage.getItem('push-asked')) return; sessionStorage.setItem('push-asked', '1'); } catch {}
+  if (supported && Notification.permission === 'granted') return subscribePush().catch(() => {});
+  if (supported && Notification.permission === 'denied') return;
+  const needInstall = !supported && isIOS() && !isStandalone();
+  if (!supported && !needInstall) return;
+  const d = openDialog(`<div class="card" style="text-align:center">
+    <div style="font-size:2.6rem">🔔</div>
+    <h2>תזכורות משמרת</h2>
+    <p style="margin:0">${needInstall
+      ? 'כדי לקבל תזכורת כשהמשמרת מתחילה וכשהיא נגמרת, צריך להתקין את האפליקציה: לחצו על שיתוף ⬆️ ובחרו "הוסף למסך הבית", ופתחו אותה משם.'
+      : 'קבלו התראה כשהמשמרת שלכם מתחילה וכשהיא נגמרת, וגם הודעות מהמנהל.'}</p>
+    <p class="err" id="perr"></p>
+    ${needInstall ? '<button class="btn block" data-close>הבנתי</button>' : '<button class="btn sun block" id="pyes">הפעלת תזכורות</button><button class="ghost" data-close>לא עכשיו</button>'}
+  </div>`);
+  const yes = d.querySelector('#pyes');
+  if (yes) yes.onclick = async () => {
+    yes.disabled = true;
+    try {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('ההתראות לא אושרו. אפשר להפעיל אחר כך דרך 🔔 למעלה.');
+      await subscribePush();
+      d.close(); toast('התזכורות הופעלו 🔔');
+      document.getElementById('pushcard')?.remove();
+    } catch (e) { d.querySelector('#perr').textContent = e.message || 'ההפעלה נכשלה'; yes.disabled = false; }
+  };
 }
