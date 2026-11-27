@@ -13,6 +13,22 @@ Deno.serve(async (req) => {
   if (!sec.cron || req.headers.get("x-cron-secret") !== sec.cron) return json({ error: "forbidden" }, 403);
   webpush.setVapidDetails("https://tal792.github.io/-/staff/", sec.vapid_public, sec.vapid_private);
 
+  // בדיקה: {"test_user": "<username>"} שולח התראת ניסיון לעובד
+  const body = await req.json().catch(() => ({}));
+  if (body.test_user) {
+    const { data: u } = await db.from("profiles").select("id").eq("username", body.test_user).single();
+    const { data: subs } = await db.from("push_subscriptions").select("*").eq("user_id", u?.id ?? "");
+    let ok = 0;
+    for (const s of subs ?? []) {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify({ title: "🐾 בדיקת התראות", body: "ההתראות עובדות! כך תקבלו תזכורות משמרת.", url: "./#home", tag: "test" }));
+        ok++;
+      } catch (e) { return json({ error: String(e) }, 500); }
+    }
+    return json({ test: true, subscriptions: subs?.length ?? 0, delivered: ok });
+  }
+
   // התאריך והשעה עכשיו בשעון ישראל
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
     timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
