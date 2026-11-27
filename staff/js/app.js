@@ -1098,21 +1098,26 @@ async function subscribePush() {
   if (error) throw error;
 }
 function pushCard(after) {
-  if (!after || !('Notification' in window) || !('PushManager' in window)) {
-    if (after && isIOS() && !isStandalone()) after.insertAdjacentHTML('afterend', '<section class="card"><p class="muted" style="margin:0">🔔 כדי לקבל תזכורות משמרת באייפון, צריך קודם להתקין את האפליקציה למסך הבית.</p></section>');
-    return;
-  }
-  if (Notification.permission === 'granted') { subscribePush().catch(() => {}); return; }
-  if (Notification.permission === 'denied') return;
+  if (!after) return;
   after.insertAdjacentHTML('afterend', `<section class="card" id="pushcard"><div class="row"><div><h2>🔔 תזכורות משמרת</h2>
-    <span class="muted">התראה כשהמשמרת מתחילה וכשהיא נגמרת</span></div><button class="btn sun" id="pushon">הפעלה</button></div></section>`);
-  document.getElementById('pushon').onclick = async e => {
-    e.target.disabled = true;
+    <span class="muted" id="pushstate">בודק…</span></div><button class="btn sun" id="pushon" hidden>הפעלה</button></div></section>`);
+  const state = document.getElementById('pushstate'), btn = document.getElementById('pushon');
+  const set = (text, showBtn, label = 'הפעלה') => { state.textContent = text; btn.hidden = !showBtn; btn.textContent = label; btn.disabled = false; };
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (!supported) return set(isIOS() && !isStandalone()
+    ? 'באייפון צריך קודם להתקין את האפליקציה למסך הבית (שיתוף ⬆️ ← הוסף למסך הבית), ולפתוח אותה משם.'
+    : 'הדפדפן הזה לא תומך בהתראות. נסו בכרום או ב-Safari מעודכן.', false);
+  const enable = async () => {
+    btn.disabled = true; state.textContent = 'מפעיל…';
     try {
-      if (await Notification.requestPermission() !== 'granted') throw new Error('denied');
+      if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted')
+        return set('ההתראות חסומות. אפשרו התראות לאתר בהגדרות הדפדפן או הטלפון, ואז לחצו שוב.', true, 'ניסיון נוסף');
       await subscribePush();
-      document.getElementById('pushcard')?.remove();
-      toast('התראות הופעלו 🔔');
-    } catch { e.target.disabled = false; toast('לא ניתן להפעיל התראות. בדקו את הרשאות ההתראות בהגדרות.'); }
+      set('✓ פעיל במכשיר הזה. תקבלו התראה כשהמשמרת מתחילה וכשהיא נגמרת.', false);
+    } catch (e) { set('ההפעלה נכשלה: ' + (e?.message || 'שגיאה') + '. נסו שוב.', true, 'ניסיון נוסף'); }
   };
+  btn.onclick = enable;
+  if (Notification.permission === 'granted') enable();
+  else if (Notification.permission === 'denied') set('ההתראות חסומות. אפשרו התראות לאתר בהגדרות הדפדפן או הטלפון, ואז לחצו כאן.', true, 'ניסיון נוסף');
+  else set('קבלו התראה כשהמשמרת מתחילה וכשהיא נגמרת', true);
 }
