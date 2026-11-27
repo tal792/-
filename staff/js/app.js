@@ -64,7 +64,7 @@ const ROUTES = {
     ['report', '📣', 'דיווח'], ['messages', '💬', 'הודעות'],
   ],
 };
-const COMING = { reports: 5 };
+const COMING = {};
 
 function currentRoute() {
   const r = location.hash.slice(1);
@@ -158,6 +158,7 @@ function renderView() {
   if (route === 'messages') return viewMessages(view);
   if (route === 'schedule') return viewSchedule(view);
   if (route === 'shifts') return viewShifts(view);
+  if (route === 'reports') return viewReports(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -1167,4 +1168,107 @@ function pushOnboarding() {
       document.getElementById('pushcard')?.remove();
     } catch (e) { d.querySelector('#perr').textContent = e.message || 'ההפעלה נכשלה'; yes.disabled = false; }
   };
+}
+
+// ================= שלב 5: דוחות =================
+let rep = { mode: 'week', anchor: null };
+const monthStartOf = d => d.slice(0, 8) + '01';
+const addMonths = (d, n) => { const x = new Date(d.slice(0, 8) + '01T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); };
+const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+const isLateTask = t => t.due_at && (t.status === 'done' ? new Date(t.done_at) > new Date(t.due_at) : new Date(t.due_at) < new Date());
+const ilMidnight = d => new Date(new Date(d + 'T00:00:00Z').getTime() - 3 * 3600e3); // בערך חצות בישראל, מספיק לסינון
+
+function periodOf() {
+  if (rep.mode === 'week') { const from = rep.anchor; return { from, to: addDays(from, 6), label: `${dayLabel(from)} – ${dayLabel(addDays(from, 6))}` }; }
+  const from = rep.anchor, to = addDays(addMonths(from, 1), -1);
+  return { from, to, label: `${MONTHS[+from.slice(5, 7) - 1]} ${from.slice(0, 4)}` };
+}
+
+async function viewReports(view) {
+  rep.anchor ||= weekStartOf(todayIL());
+  const P = periodOf();
+  view.innerHTML = '<section class="card"><p class="muted">מכין דוח…</p></section>';
+  const fromTs = ilMidnight(P.from).toISOString(), toTs = ilMidnight(addDays(P.to, 1)).toISOString();
+  const [map, { data: tasks }, { data: att }, { data: reps }] = await Promise.all([
+    names(),
+    sb.from('tasks').select('id, title, task_date, status, due_at, done_at, done_by, assignee_id').gte('task_date', P.from).lte('task_date', P.to),
+    sb.from('attendance').select('user_id, clock_in, clock_out').gte('clock_in', fromTs).lt('clock_in', toTs),
+    sb.from('reports').select('kind, created_by, status').gte('created_at', fromTs).lt('created_at', toTs),
+  ]);
+  if (currentRoute() !== 'reports') return;
+  const T = tasks || [], A = att || [], R = reps || [];
+  const done = T.filter(t => t.status === 'done'), late = T.filter(isLateTask);
+  const pct = T.length ? Math.round(done.length / T.length * 100) : 0;
+  const hours = A.reduce((t, a) => t + ((a.clock_out ? new Date(a.clock_out) : new Date()) - new Date(a.clock_in)) / 3600e3, 0);
+  const days = []; for (let d = P.from; d <= P.to; d = addDays(d, 1)) days.push(d);
+  const byDay = days.map(d => { const ts = T.filter(t => t.task_date === d); return { d, n: ts.length, done: ts.filter(t => t.status === 'done').length }; });
+  const people = Object.values(map).filter(p => p.active || A.some(a => a.user_id === p.id) || done.some(t => t.done_by === p.id));
+  const rows = people.map(p => {
+    const mine = A.filter(a => a.user_id === p.id), dn = done.filter(t => t.done_by === p.id);
+    return { p, hrs: mine.reduce((t, a) => t + ((a.clock_out ? new Date(a.clock_out) : new Date()) - new Date(a.clock_in)) / 3600e3, 0),
+      shifts: mine.length, done: dn.length, late: dn.filter(isLateTask).length, reps: R.filter(r => r.created_by === p.id).length };
+  }).sort((a, b) => b.hrs - a.hrs);
+  const kinds = Object.entries(KINDS).map(([k, [i, l]]) => ({ i, l, n: R.filter(r => r.kind === k).length }));
+  const maxDay = Math.max(1, ...byDay.map(x => x.n));
+
+  view.innerHTML = `
+  <section class="card">
+    <div class="seg" role="tablist"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
+    <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
+  </section>
+  <section class="kpis kpis4">
+    <div class="kpi"><b>${pct}%</b><span>ביצוע משימות (${done.length}/${T.length})</span></div>
+    <div class="kpi"><b class="${late.length ? 't-bad' : ''}">${late.length}</b><span>משימות באיחור</span></div>
+    <div class="kpi"><b>${fmtH(hours)}</b><span>שעות עבודה (${A.length} משמרות)</span></div>
+    <div class="kpi"><b>${R.length}</b><span>דיווחים מהחנות</span></div>
+  </section>
+  <section class="card"><h2>ביצוע משימות לפי יום</h2>
+    <div class="bars" style="--cols:${days.length}">${byDay.map(x => `<div class="bar-col" title="${dayLabel(x.d)}: ${x.done}/${x.n}">
+      <div class="bar-track"><i class="b-all" style="height:${x.n / maxDay * 100}%"></i><i class="b-done" style="height:${x.done / maxDay * 100}%"></i></div>
+      <small>${rep.mode === 'week' ? WEEKDAYS[dowOf(x.d)] : (+x.d.slice(8) % 5 === 1 ? +x.d.slice(8) : '')}</small></div>`).join('')}</div>
+    <div class="legend"><span><i class="b-done"></i>בוצעו</span><span><i class="b-all"></i>סה״כ משימות</span></div></section>
+  <section class="card"><h2>לפי עובד</h2><div class="tablewrap"><table class="grid7">
+    <thead><tr><th>עובד</th><th>שעות</th><th>משמרות</th><th>משימות שביצע</th><th>מהן באיחור</th><th>דיווחים</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><td><button class="linkbtn" data-hist="${r.p.id}">${esc(r.p.full_name)}</button></td><td>${fmtH(r.hrs)}</td><td>${r.shifts}</td>
+      <td>${r.done}</td><td class="${r.late ? 't-bad' : ''}">${r.late}</td><td>${r.reps}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted" style="margin:0;font-size:.85rem">לחצו על שם עובד כדי לראות היסטוריית ביצועים.</p></section>
+  <section class="card"><h2>דיווחים מהחנות</h2><div class="kinds">${kinds.map(k => `<div class="kind" style="cursor:default"><span>${k.i}</span>${k.l}<b style="margin-inline-start:auto">${k.n}</b></div>`).join('')}</div></section>
+  ${late.length ? `<section class="card"><h2>משימות באיחור</h2><div class="list">${late.slice(0, 10).map(t => `<div class="item" style="cursor:default">
+      <span class="who"><b>${esc(t.title)}</b><span>${dayLabel(t.task_date)} · יעד ${hm(t.due_at)} · ${t.status === 'done' ? 'בוצע ' + hm(t.done_at) + ' ע״י ' + esc(nameOf(map, t.done_by)) : 'לא בוצע'}</span></span></div>`).join('')}</div>${late.length > 10 ? `<p class="muted" style="margin:0">ועוד ${late.length - 10}…</p>` : ''}</section>` : ''}`;
+
+  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    rep.mode = b.dataset.mode; rep.anchor = rep.mode === 'week' ? weekStartOf(todayIL()) : monthStartOf(todayIL()); viewReports(view);
+  });
+  const step = n => { rep.anchor = rep.mode === 'week' ? addDays(rep.anchor, 7 * n) : addMonths(rep.anchor, n); viewReports(view); };
+  view.querySelector('#rprev').onclick = () => step(-1);
+  view.querySelector('#rnext').onclick = () => step(1);
+  view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => historyDialog(map[b.dataset.hist]));
+}
+
+// היסטוריית ביצועים: 8 השבועות האחרונים
+async function historyDialog(p) {
+  const weeks = [...Array(8)].map((_, i) => addDays(weekStartOf(todayIL()), -7 * (7 - i)));
+  const from = weeks[0], fromTs = ilMidnight(from).toISOString();
+  const d = openDialog(`<div class="card"><div class="row"><h2>${esc(p.full_name)}</h2><button type="button" class="ghost" data-close>סגירה</button></div><p class="muted">טוען…</p></div>`);
+  const [{ data: att }, { data: done }, { data: reps }] = await Promise.all([
+    sb.from('attendance').select('clock_in, clock_out').eq('user_id', p.id).gte('clock_in', fromTs),
+    sb.from('tasks').select('task_date, due_at, done_at, status').eq('done_by', p.id).gte('task_date', from),
+    sb.from('reports').select('created_at').eq('created_by', p.id).gte('created_at', fromTs),
+  ]);
+  const W = weeks.map(w => {
+    const end = addDays(w, 7), inW = ts => { const x = todayIL(new Date(ts)); return x >= w && x < end; };
+    const a = (att || []).filter(x => inW(x.clock_in)), t = (done || []).filter(x => x.task_date >= w && x.task_date < end);
+    return { w, hrs: a.reduce((s, x) => s + ((x.clock_out ? new Date(x.clock_out) : new Date()) - new Date(x.clock_in)) / 3600e3, 0),
+      done: t.length, late: t.filter(isLateTask).length, reps: (reps || []).filter(x => inW(x.created_at)).length };
+  });
+  const maxH = Math.max(1, ...W.map(x => x.hrs)), maxT = Math.max(1, ...W.map(x => x.done));
+  const card = d.querySelector('.card');
+  card.innerHTML = `<div class="row"><h2>${esc(p.full_name)}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <p class="muted" style="margin:0">8 השבועות האחרונים</p>
+    <div class="tablewrap"><table class="grid7 hist"><thead><tr><th>שבוע</th><th>שעות</th><th>משימות</th><th>באיחור</th><th>דיווחים</th></tr></thead>
+    <tbody>${W.slice().reverse().map(x => `<tr><td>${dayLabel(x.w)}</td>
+      <td><span class="hbar"><i style="width:${x.hrs / maxH * 100}%"></i></span>${fmtH(x.hrs)}</td>
+      <td><span class="hbar"><i style="width:${x.done / maxT * 100}%"></i></span>${x.done}</td>
+      <td class="${x.late ? 't-bad' : ''}">${x.late}</td><td>${x.reps}</td></tr>`).join('')}</tbody></table></div>`;
+  card.querySelector('[data-close]').onclick = () => d.close();
 }

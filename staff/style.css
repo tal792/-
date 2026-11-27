@@ -141,3 +141,22 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .item:disabled{opacity:.5;cursor:default}
 .hbtns{display:flex;gap:8px}
 .card.flash{outline:3px solid var(--sun);outline-offset:2px}
+
+/* ----- שלב 5: דוחות ----- */
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border-radius:12px;padding:4px;gap:4px}
+.seg button{border:0;background:none;border-radius:9px;padding:9px;font-weight:700;cursor:pointer;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.kpis4{grid-template-columns:repeat(2,1fr)}
+@media (min-width:700px){.kpis4{grid-template-columns:repeat(4,1fr)}}
+.bars{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:3px;align-items:end;height:150px}
+.bar-col{display:grid;grid-template-rows:1fr auto;height:100%;gap:4px;text-align:center;min-width:0}
+.bar-col small{font-size:.7rem;color:var(--muted);height:14px}
+.bar-track{position:relative;background:linear-gradient(var(--line),var(--line)) bottom/100% 1px no-repeat}
+.bar-track i{position:absolute;bottom:0;inset-inline:15%;border-radius:4px 4px 0 0}
+.b-all{background:var(--brand-soft)}
+.b-done{background:var(--brand)}
+.legend{display:flex;gap:16px;font-size:.8rem;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px;vertical-align:middle}
+.linkbtn{background:none;border:0;padding:0;color:var(--brand);font-weight:700;cursor:pointer;text-align:start;text-decoration:underline;text-underline-offset:3px}
+.hbar{display:inline-block;width:60px;height:8px;background:var(--brand-soft);border-radius:99px;overflow:hidden;margin-inline-end:8px;vertical-align:middle}
+.hbar i{display:block;height:100%;background:var(--brand)}
