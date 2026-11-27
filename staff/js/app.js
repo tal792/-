@@ -183,7 +183,7 @@ const ACTIONS = {
   'shift.in': 'נכנס/ה למשמרת', 'shift.out': 'יצא/ה ממשמרת',
   'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
   'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
-  'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף',
+  'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף',
 };
 
 async function viewHome(view) {
@@ -1351,12 +1351,12 @@ async function exportHours(P, A, map, rows) {
 }
 
 // ================= מוצרים, גדלים והזמנות מספקים =================
-const UNITS = { kg: 'ק״ג', g: 'גרם', l: 'ליטר', size: 'מידה', unit: 'יחידות' };
+const UNITS = { kg: 'ק״ג', g: 'גרם', l: 'ליטר', size: 'מידה', variant: 'סוג/טעם', unit: 'יחידות' };
 const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
 const sizeKey = s => { const n = parseFloat(String(s).replace(',', '.')); if (!isNaN(n)) return n;
   const i = SIZE_ORDER.indexOf(String(s).toUpperCase()); return i < 0 ? 1e6 : 1e5 + i; };
 const sortSizes = arr => [...arr].sort((a, b) => sizeKey(a) - sizeKey(b) || String(a).localeCompare(String(b)));
-const sizeLabel = (size, unit) => !size ? '' : unit === 'size' ? String(size).toUpperCase() : unit === 'unit' ? `${size} יח׳` : `${size} ${UNITS[unit] || ''}`;
+const sizeLabel = (size, unit) => !size ? '' : unit === 'variant' ? String(size) : unit === 'size' ? String(size).toUpperCase() : unit === 'unit' ? `${size} יח׳` : `${size} ${UNITS[unit] || ''}`;
 let productsCache = null;
 async function products(force) {
   if (!productsCache || force) productsCache = (await sb.from('products').select('*').eq('active', true).order('name')).data || [];
@@ -1373,7 +1373,7 @@ async function productPicker(box) {
     <datalist id="pp-list">${list.map(p => `<option value="${esc(p.name)}"></option>`).join('')}</datalist>
     <div id="pp-unitw" hidden><span class="muted" style="font-size:.85rem">מוצר חדש – באיזו יחידה נמדד?</span>
       <div class="unitrow">${Object.entries(UNITS).map(([k, l], i) => `<button type="button" class="unit ${i ? '' : 'on'}" data-unit="${k}">${l}</button>`).join('')}</div></div>
-    <div><b style="font-size:.9rem">גודל אריזה</b><div class="sizes" id="pp-sizes"></div></div>
+    <div><b style="font-size:.9rem" id="pp-sizet">גודל אריזה</b><div class="sizes" id="pp-sizes"></div></div>
     <div class="row" style="justify-content:flex-start;gap:14px"><b style="font-size:.9rem">כמות</b>
       <div class="stepper"><button type="button" data-q="-1" aria-label="פחות">−</button><b id="pp-qty">1</b><button type="button" data-q="1" aria-label="יותר">+</button></div></div>
     <button type="button" class="btn" id="pp-add">+ הוספה לרשימה</button>
@@ -1384,6 +1384,7 @@ async function productPicker(box) {
   const paintSizes = () => {
     const p = prod(); $('pp-unitw').hidden = !!p || !$('pp-name').value.trim();
     const u = p?.unit || unit, opts = sortSizes(p?.sizes || []);
+    $('pp-sizet').textContent = u === 'variant' ? 'סוג / טעם' : u === 'size' ? 'מידה' : 'גודל אריזה';
     $('pp-sizes').innerHTML = opts.map(s => `<button type="button" class="sz ${s === size ? 'on' : ''}" data-size="${esc(s)}">${esc(sizeLabel(s, u))}</button>`).join('')
       + `<input id="pp-other" class="sz-other" placeholder="${u === 'size' ? 'מידה אחרת' : 'גודל אחר'}" value="${size && !opts.includes(size) ? esc(size) : ''}" inputmode="${u === 'size' ? 'text' : 'decimal'}">`;
   };
@@ -1479,11 +1480,9 @@ async function viewOrders(view) {
   ${done.length ? `<details class="card"><summary><h2 style="display:inline">התקבל ב-14 הימים האחרונים (${nItems(done)})</h2></summary>
       ${done.map(g => groupCard(g, () => '<span class="chip ok">התקבל</span>')).join('')}</details>` : ''}
   <details class="card" id="catalog"><summary><h2 style="display:inline">קטלוג מוצרים וגדלים (${prods.length})</h2></summary>
-    <p class="muted" style="margin:0">הגדלים מופרדים בפסיק, למשל: 1, 3, 15, 20 או S, M, L. העובדים בוחרים מהרשימה הזו.</p>
-    ${prods.map(p => `<div class="catrow" data-pid="${p.id}"><input id="pn-${p.id}" value="${esc(p.name)}" aria-label="שם מוצר">
-      <select id="pu-${p.id}" aria-label="יחידה">${Object.entries(UNITS).map(([k, l]) => `<option value="${k}" ${p.unit === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <input id="ps-${p.id}" value="${esc(sortSizes(p.sizes).join(', '))}" aria-label="גדלים" dir="ltr">
-      <button type="button" class="ghost danger" data-del="${p.id}">הסרה</button></div>`).join('')}
+    <div class="row"><input id="catq" placeholder="🔍 חיפוש מוצר לעריכה" style="flex:1"><button type="button" class="ghost" id="sync">🔄 עדכון מהאתר</button></div>
+    <p class="muted" style="margin:0">הגדלים מופרדים בפסיק, למשל: 1, 3, 15, 20 או S, M, L. "עדכון מהאתר" מושך את כל המוצרים והגדלים מאתר החנות.</p>
+    <div id="catrows"></div>
     <div class="catrow"><input id="pn-new" placeholder="מוצר חדש" aria-label="שם מוצר חדש">
       <select id="pu-new" aria-label="יחידה">${Object.entries(UNITS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
       <input id="ps-new" placeholder="1, 3, 15" aria-label="גדלים" dir="ltr"><span></span></div>
@@ -1505,10 +1504,30 @@ async function viewOrders(view) {
     toast(error ? 'השמירה נכשלה' : 'נוסף לרשימת ההזמנה'); viewOrders(view);
   };
   const splitSizes = v => sortSizes([...new Set(v.split(/[,،]/).map(x => x.trim()).filter(Boolean))]);
+  const catRow = p => `<div class="catrow" data-pid="${p.id}"><input id="pn-${p.id}" value="${esc(p.name)}" aria-label="שם מוצר">
+      <select id="pu-${p.id}" aria-label="יחידה">${Object.entries(UNITS).map(([k, l]) => `<option value="${k}" ${p.unit === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input id="ps-${p.id}" value="${esc(sortSizes(p.sizes).join(', '))}" aria-label="גדלים" dir="ltr">
+      <button type="button" class="ghost danger" data-del="${p.id}">הסרה</button></div>`;
+  let shown = [];
+  const paintCat = () => {
+    const q = view.querySelector('#catq').value.trim();
+    shown = (q ? prods.filter(p => p.name.includes(q) || (p.category || '').includes(q)) : prods.filter(p => !p.shop_id)).slice(0, 30);
+    view.querySelector('#catrows').innerHTML = shown.map(catRow).join('') || `<p class="muted">${q ? 'לא נמצאו מוצרים' : 'הקלידו שם מוצר כדי לערוך אותו'}</p>`;
+    view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'לאשר?'; return; }
+      await sb.from('products').update({ active: false }).eq('id', b.dataset.del); toast('המוצר הוסר מהקטלוג'); viewOrders(view);
+    });
+  };
+  view.querySelector('#catq').oninput = paintCat; paintCat();
+  view.querySelector('#sync').onclick = async e => {
+    e.target.disabled = true; e.target.textContent = 'מעדכן…';
+    const { data, error } = await sb.functions.invoke('sync-products', { body: {} });
+    toast(error ? 'העדכון נכשל. נסו שוב.' : `עודכנו ${data.synced} מוצרים מהאתר`); viewOrders(view);
+  };
   view.querySelector('#savecat').onclick = async e => {
     e.target.disabled = true;
     const v = id => view.querySelector('#' + id)?.value.trim() || '';
-    for (const p of prods) {
+    for (const p of shown) {
       const row = { name: v('pn-' + p.id) || p.name, unit: v('pu-' + p.id), sizes: splitSizes(v('ps-' + p.id)) };
       if (row.name !== p.name || row.unit !== p.unit || row.sizes.join() !== sortSizes(p.sizes).join())
         await sb.from('products').update(row).eq('id', p.id);
@@ -1516,10 +1535,6 @@ async function viewOrders(view) {
     if (v('pn-new')) await sb.from('products').insert({ name: v('pn-new'), unit: v('pu-new'), sizes: splitSizes(v('ps-new')), created_by: me.id });
     toast('הקטלוג נשמר'); viewOrders(view);
   };
-  view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'לאשר?'; return; }
-    await sb.from('products').update({ active: false }).eq('id', b.dataset.del); toast('המוצר הוסר מהקטלוג'); viewOrders(view);
-  });
   const share = view.querySelector('#share');
   if (share) share.onclick = async () => {
     const text = 'שלום, אשמח להזמין:\n\n' + toOrder.map(g => `*${g.name}*\n` + g.lines.map(l => `• ${lineText(g, l)}`).join('\n')).join('\n\n')
