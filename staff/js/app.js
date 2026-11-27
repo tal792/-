@@ -57,17 +57,18 @@ let loginNotice = ''; // הודעה שתוצג במסך הכניסה אחרי ה
 const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
-    ['orders', '🛒', 'הזמנות'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
+    ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
   ],
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['messages', '💬', 'הודעות'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'],
   ],
 };
 const COMING = {};
 
 function currentRoute() {
   const r = location.hash.slice(1);
+  if (r === 'orders' && me.role === 'manager') return r;
   return ROUTES[me.role].some(([k]) => k === r) ? r : 'home';
 }
 
@@ -160,6 +161,7 @@ function renderView() {
   if (route === 'shifts') return viewShifts(view);
   if (route === 'reports') return viewReports(view);
   if (route === 'orders') return viewOrders(view);
+  if (route === 'goods') return viewGoods(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -181,6 +183,7 @@ const ACTIONS = {
   'shift.in': 'נכנס/ה למשמרת', 'shift.out': 'יצא/ה ממשמרת',
   'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
   'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
+  'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף',
 };
 
 async function viewHome(view) {
@@ -757,7 +760,7 @@ let liveTimer = null;
 function startLive() {
   sb.removeAllChannels();
   const ch = sb.channel('live');
-  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks'].forEach(table =>
+  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
   ch.subscribe();
 }
@@ -774,7 +777,7 @@ function onLive(table, { eventType, new: row }) {
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => {
     if (document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select')) return;
-    if (['home', 'tasks', 'messages', 'schedule', 'shifts'].includes(currentRoute())) { const y = scrollY; renderView(); requestAnimationFrame(() => scrollTo(0, y)); }
+    if (['home', 'tasks', 'messages', 'schedule', 'shifts', 'goods'].includes(currentRoute())) { const y = scrollY; renderView(); requestAnimationFrame(() => scrollTo(0, y)); }
   }, 700);
 }
 
@@ -1403,7 +1406,21 @@ async function productPicker(box) {
     if (same) same.qty += qty; else cart.push({ name, product: p, unit: u, size, qty });
     $('pp-name').value = ''; size = null; qty = 1; $('pp-qty').textContent = 1; paintSizes(); paintCart(); $('pp-name').focus();
   };
-  return {
+  const api = {
+    async toItems() {
+      if ($('pp-name').value.trim()) $('pp-add').click();  // פריט שהוקלד ולא נוסף
+      const out = [];
+      for (const c of cart) {
+        let p = c.product || (await products()).find(x => x.name === c.name);
+        if (!p) {
+          const { data } = await sb.from('products').insert({ name: c.name, unit: c.unit, sizes: c.size ? [c.size] : [], created_by: me.id }).select().single();
+          p = data || { id: null, unit: c.unit };
+        }
+        out.push({ product_id: p.id, name: c.name, unit: c.unit, size: c.size, qty: c.qty });
+      }
+      productsCache = null;
+      return out;
+    },
     async toReports() {
       if ($('pp-name').value.trim()) $('pp-add').click();  // פריט שהוקלד ולא נוסף
       const out = [];
@@ -1420,6 +1437,7 @@ async function productPicker(box) {
       return out;
     },
   };
+  return api;
 }
 
 // קיבוץ חוסרים: מוצר ← גודל (ממוין מקטן לגדול), עם סכום כמויות
@@ -1452,7 +1470,7 @@ async function viewOrders(view) {
   const groupCard = (g, btns) => `<div class="pgroup"><div class="row"><b>${esc(g.name)}</b>${g.lines.length > 1 ? `<span class="chip ok">${g.lines.length} ${g.unit === 'size' ? 'מידות' : 'גדלים'}</span>` : ''}</div>
     ${g.lines.map(l => `<div class="wrow"><span class="w">${esc(lineText(g, l))}</span>
       <span class="muted" style="font-size:.8rem">${[...l.who].map(id => esc(nameOf(map, id))).join(', ')}</span>${btns(l.ids.join(','))}</div>`).join('')}</div>`;
-  view.innerHTML = `
+  view.innerHTML = goodsTabs('orders') + `
   <section class="card"><div class="row"><h2>🛒 להזמין (${nItems(toOrder)})</h2>${toOrder.length ? '<button class="btn sun" id="share">📤 שליחה לספק</button>' : ''}</div>
     ${toOrder.length ? toOrder.map(g => groupCard(g, ids => `<button class="ghost" data-ord="${ids}">הוזמן ✓</button>`)).join('') : '<p class="muted">אין חוסרים פתוחים 🎉</p>'}</section>
   ${ordered.length ? `<section class="card"><h2>הוזמן – ממתין להגעה (${nItems(ordered)})</h2>${ordered.map(g => groupCard(g,
@@ -1511,3 +1529,99 @@ async function viewOrders(view) {
     catch { location.href = 'https://wa.me/?text=' + encodeURIComponent(text); }
   };
 }
+
+// ================= רשימות סחורה מהמחסן =================
+const goodsTabs = cur => me.role !== 'manager' ? '' : `<div class="seg card" style="padding:4px"><a href="#goods" class="${cur === 'goods' ? 'on' : ''}">📋 סחורה מהמחסן</a><a href="#orders" class="${cur === 'orders' ? 'on' : ''}">🛒 הזמנה מספקים</a></div>`;
+const GS = { open: ['bad', 'ממתינה לליקוט'], picking: ['brand', 'בליקוט'], sent: ['ok', 'נשלחה – ממתינה לאישור קבלה'], received: ['ok', 'התקבלה'] };
+
+async function viewGoods(view) {
+  view.innerHTML = goodsTabs('goods') + '<section class="card"><p class="muted">טוען…</p></section>';
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  const [map, br, { data: reqs }, { data: openShift }] = await Promise.all([names(), branches(true),
+    sb.from('goods_requests').select('*, goods_request_items(id, qty, picked, missing)').or(`status.neq.received,received_at.gte."${since}"`).order('created_at', { ascending: false }),
+    sb.from('attendance').select('branch_id').eq('user_id', me.id).is('clock_out', null).maybeSingle()]);
+  if (currentRoute() !== 'goods') return;
+  const R = reqs || [];
+  const active = R.filter(r => r.status === 'open' || r.status === 'picking'), sent = R.filter(r => r.status === 'sent'), got = R.filter(r => r.status === 'received');
+  const card = r => { const it = r.goods_request_items || [], done = it.filter(i => i.picked || i.missing).length;
+    return `<button class="item" data-req="${r.id}"><span class="avatar">📋</span>
+      <span class="who"><b>${esc(br.find(b => b.id === r.branch_id)?.name || 'סניף')} · ${it.length} פריטים</b>
+      <span>${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)}${r.status === 'picking' ? ` · לוקטו ${done}/${it.length}` : ''}${r.note ? ' · 💬' : ''}</span></span>
+      <span class="chip ${GS[r.status][0]}">${GS[r.status][1]}</span></button>`; };
+  view.innerHTML = goodsTabs('goods') + `
+  <details class="card" id="newgoods" ${active.length || sent.length ? '' : 'open'}><summary><h2 style="display:inline">+ רשימת סחורה חדשה</h2></summary>
+    <form id="gf" style="display:grid;gap:12px">
+      <label for="gbranch">לאיזה סניף?<select id="gbranch">${br.map(b => `<option value="${b.id}" ${openShift?.branch_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+      <div id="gpick"></div>
+      <label for="gnote">הערה למחסן (לא חובה)<textarea id="gnote" rows="2"></textarea></label>
+      <button class="btn sun block" id="gsend">שליחת הרשימה למחסן</button></form></details>
+  <section class="card"><h2>לליקוט (${active.length})</h2><div class="list">${active.length ? active.map(card).join('') : '<p class="muted">אין רשימות שמחכות לליקוט</p>'}</div></section>
+  ${sent.length ? `<section class="card"><h2>בדרך לסניף (${sent.length})</h2><div class="list">${sent.map(card).join('')}</div></section>` : ''}
+  ${got.length ? `<details class="card"><summary><h2 style="display:inline">התקבלו ב-14 הימים האחרונים (${got.length})</h2></summary><div class="list">${got.map(card).join('')}</div></details>` : ''}`;
+  const picker = await productPicker(view.querySelector('#gpick'));
+  view.querySelector('#gf').onsubmit = async e => {
+    e.preventDefault();
+    const btn = view.querySelector('#gsend'); btn.disabled = true;
+    try {
+      const items = await picker.toItems();
+      if (!items.length) throw new Error('הוסיפו לפחות פריט אחד');
+      const { data: req, error } = await sb.from('goods_requests').insert({ branch_id: +view.querySelector('#gbranch').value || null,
+        note: view.querySelector('#gnote').value.trim() || null, created_by: me.id }).select().single();
+      if (error) throw new Error('השליחה נכשלה');
+      const { error: e2 } = await sb.from('goods_request_items').insert(items.map(i => ({ ...i, request_id: req.id })));
+      if (e2) { await sb.from('goods_requests').delete().eq('id', req.id); throw new Error('השליחה נכשלה'); }
+      toast('הרשימה נשלחה למחסן 📋'); viewGoods(view);
+    } catch (err) { toast(err.message); btn.disabled = false; }
+  };
+  view.querySelectorAll('[data-req]').forEach(b => b.onclick = () => goodsDialog(+b.dataset.req, br, map, () => viewGoods(view)));
+}
+
+async function goodsDialog(id, br, map, done) {
+  const [{ data: r }, { data: items }] = await Promise.all([
+    sb.from('goods_requests').select('*').eq('id', id).single(),
+    sb.from('goods_request_items').select('*').eq('request_id', id)]);
+  if (!r) return;
+  const editable = r.status === 'open' || r.status === 'picking';
+  // קיבוץ לפי מוצר, גדלים מקטן לגדול – כך מלקטים מדף אחרי מדף
+  const groups = {};
+  for (const i of items || []) (groups[i.name] ||= []).push(i);
+  const names_ = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'he'));
+  const lineHtml = i => `<div class="pickrow ${i.picked ? 'done' : ''} ${i.missing ? 'miss' : ''}" data-it="${i.id}">
+    ${editable ? `<input type="checkbox" class="pk" id="pk-${i.id}" ${i.picked ? 'checked' : ''} aria-label="לוקט">` : `<span>${i.missing ? '✕' : i.picked ? '✓' : '·'}</span>`}
+    <label for="pk-${i.id}" class="w">${esc(sizeLabel(i.size, i.unit) || '—')}</label>
+    <span class="muted">ביקשו ${i.qty}</span>
+    ${editable ? `<input type="number" class="pq" id="pq-${i.id}" min="0" max="999" inputmode="numeric" value="${i.picked_qty ?? i.qty}" aria-label="כמות שלוקטה">
+      <button type="button" class="ghost ${i.missing ? 'danger' : ''} pm" aria-label="חסר במחסן">${i.missing ? 'חסר ✕' : 'חסר?'}</button>`
+      : `<b>${i.missing ? 'חסר' : 'נשלח ' + (i.picked_qty ?? i.qty)}</b>`}</div>`;
+  const d = openDialog(`<div class="card">
+    <div class="row"><h2>📋 ${esc(br.find(b => b.id === r.branch_id)?.name || 'סניף')}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <p class="muted" style="margin:0">${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · <span class="chip ${GS[r.status][0]}">${GS[r.status][1]}</span></p>
+    ${r.note ? `<p style="margin:0">💬 ${esc(r.note)}</p>` : ''}
+    <div class="picklist">${names_.map(n => `<div class="pgroup"><b>${esc(n)}</b>${sortBySize(groups[n]).map(lineHtml).join('')}</div>`).join('')}</div>
+    ${editable ? '<button class="btn sun block" id="gsent">🚚 סיום ליקוט – נשלח לסניף</button>' : ''}
+    ${r.status === 'sent' ? '<button class="btn block" id="ggot">✓ הסחורה התקבלה בסניף</button>' : ''}
+    ${r.status === 'sent' ? `<p class="muted" style="margin:0">נשלח ע״י ${esc(nameOf(map, r.sent_by))} · ${fmtTime(r.sent_at)}</p>` : ''}
+    ${r.status === 'received' ? `<p class="muted" style="margin:0">נשלח ${fmtTime(r.sent_at)} · התקבל ע״י ${esc(nameOf(map, r.received_by))} · ${fmtTime(r.received_at)}</p>` : ''}
+    ${r.status === 'open' && (r.created_by === me.id || me.role === 'manager') ? '<button class="ghost danger" id="gdel">מחיקת הרשימה</button>' : ''}
+  </div>`);
+  d.addEventListener('close', done);
+  const touch = () => r.status === 'open' && sb.from('goods_requests').update({ status: 'picking' }).eq('id', id).then(() => { r.status = 'picking'; });
+  d.querySelectorAll('.pickrow').forEach(row => {
+    const iid = +row.dataset.it, pk = row.querySelector('.pk'), pq = row.querySelector('.pq'), pm = row.querySelector('.pm');
+    if (pk) pk.onchange = async () => { row.classList.toggle('done', pk.checked); touch();
+      await sb.from('goods_request_items').update({ picked: pk.checked, picked_qty: +pq.value, missing: false }).eq('id', iid); row.classList.remove('miss'); pm.textContent = 'חסר?'; pm.classList.remove('danger'); };
+    if (pq) pq.onchange = () => sb.from('goods_request_items').update({ picked_qty: Math.max(0, +pq.value || 0) }).eq('id', iid);
+    if (pm) pm.onclick = async () => { const m = !row.classList.contains('miss'); row.classList.toggle('miss', m); pm.textContent = m ? 'חסר ✕' : 'חסר?'; pm.classList.toggle('danger', m);
+      if (m) { pk.checked = false; row.classList.remove('done'); } touch();
+      await sb.from('goods_request_items').update({ missing: m, picked: false }).eq('id', iid); };
+  });
+  const btn = (sel, fn) => { const b = d.querySelector(sel); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); d.close(); } catch {} }; };
+  btn('#gsent', async () => {
+    const left = d.querySelectorAll('.pickrow:not(.done):not(.miss)').length;
+    if (left && !d.querySelector('#gsent').dataset.sure) { const b = d.querySelector('#gsent'); b.dataset.sure = 1; b.disabled = false; b.textContent = `${left} פריטים לא סומנו. ללחוץ שוב לשליחה בכל זאת`; throw 0; }
+    const { error } = await sb.from('goods_requests').update({ status: 'sent' }).eq('id', id); toast(error ? 'הפעולה נכשלה' : 'סומן כנשלח לסניף 🚚');
+  });
+  btn('#ggot', async () => { const { error } = await sb.from('goods_requests').update({ status: 'received' }).eq('id', id); toast(error ? 'הפעולה נכשלה' : 'הקבלה אושרה ✓'); });
+  btn('#gdel', async () => { await sb.from('goods_requests').delete().eq('id', id); toast('הרשימה נמחקה'); });
+}
+const sortBySize = arr => [...arr].sort((a, b) => sizeKey(a.size ?? '') - sizeKey(b.size ?? ''));

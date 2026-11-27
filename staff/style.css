@@ -184,3 +184,12 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .catrow{display:grid;grid-template-columns:1.4fr 90px 1fr auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .catrow input,.catrow select{padding:8px}
 @media (max-width:480px){.catrow{grid-template-columns:1fr 1fr}.catrow input:first-child{grid-column:1/-1}}
+/* ----- רשימות סחורה ----- */
+.seg a{text-align:center;text-decoration:none;color:var(--muted);font-weight:700;padding:9px;border-radius:9px}
+.seg a.on{background:var(--brand-soft);color:var(--brand)}
+.picklist{display:grid;max-height:55vh;overflow:auto}
+.pickrow{display:grid;grid-template-columns:28px minmax(70px,auto) 1fr 64px auto;align-items:center;gap:8px;padding:6px 0;font-variant-numeric:tabular-nums}
+.pickrow input[type=checkbox]{width:22px;height:22px;accent-color:var(--brand)}
+.pickrow .pq{padding:6px;text-align:center}
+.pickrow.done .w{text-decoration:line-through;color:var(--ok)}
+.pickrow.miss .w{color:var(--bad)}
