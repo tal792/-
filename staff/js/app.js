@@ -233,7 +233,7 @@ const WEEKDAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 let namesCache = null, shiftsCache = null;
 async function names() {
   if (!namesCache) {
-    const { data } = await sb.from('staff_names').select('id, full_name, role, active').order('full_name');
+    const { data } = await sb.rpc('staff_list');
     namesCache = Object.fromEntries((data || []).map(p => [p.id, p]));
   }
   return namesCache;
