@@ -115,3 +115,27 @@ input[type=file]::file-selector-button{border:0;border-radius:10px;background:va
 .nav a{position:relative}
 .badge{position:absolute;top:2px;inset-inline-start:calc(50% + 6px);background:var(--bad);color:#fff;border-radius:999px;font-size:.68rem;min-width:18px;height:18px;display:grid;place-items:center;padding:0 5px}
 .item.msg.new{background:var(--sun-soft);border-radius:12px;padding-inline:10px}
+
+/* ----- שלב 4: סידור ----- */
+.issues ul{margin:0;padding-inline-start:20px;display:grid;gap:4px;color:var(--bad)}
+.sched{display:grid;gap:10px}
+.sday{display:grid;gap:4px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.sday:last-child{border-bottom:0}
+.sdl{font-family:var(--display)}
+.srow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:38px}
+.srow.dim{opacity:.55}
+.sname{width:90px;flex:none;font-size:.9rem;font-weight:600}
+.slots{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.slot{border:0;border-radius:10px;padding:6px 10px;background:var(--brand-soft);color:var(--ink);font-weight:600;cursor:pointer;font-size:.88rem}
+.slot.x{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.add{border:1px dashed var(--brand);background:none;color:var(--brand);border-radius:10px;width:34px;height:34px;font-size:1.1rem;cursor:pointer;margin-inline-start:auto}
+.tablewrap{overflow-x:auto}
+.grid7{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
+.grid7 th,.grid7 td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.grid7 th:first-child,.grid7 td:first-child{text-align:start;white-space:normal;min-width:110px}
+.grid7 input{width:52px;padding:6px;text-align:center}
+.t-ok{color:var(--ok);font-weight:700}
+.arow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.arow select{width:auto;flex:1;max-width:260px}
+details.card summary{cursor:pointer;list-style-position:inside}
+.item:disabled{opacity:.5;cursor:default}

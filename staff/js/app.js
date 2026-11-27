@@ -27,7 +27,16 @@ if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
   throw new Error('missing config');
 }
 
-const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+// "זכור אותי": החיבור נשמר במכשיר. בלי הסימון הוא נמחק כשסוגרים את האפליקציה.
+const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: k => { try { localStorage.removeItem(k); } catch {} } };
+const remember = () => ls.get('feedback-remember') !== '0';
+const authStorage = {
+  getItem: k => ls.get(k) ?? (() => { try { return sessionStorage.getItem(k); } catch { return null; } })(),
+  setItem: (k, v) => { if (remember()) ls.set(k, v); else try { sessionStorage.setItem(k, v); } catch {} },
+  removeItem: k => { ls.del(k); try { sessionStorage.removeItem(k); } catch {} },
+};
+const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { storage: authStorage } });
 let me = null;
 let loginNotice = ''; // הודעה שתוצג במסך הכניסה אחרי התנתקות
 
@@ -42,7 +51,7 @@ const ROUTES = {
     ['report', '📣', 'דיווח'], ['messages', '💬', 'הודעות'],
   ],
 };
-const COMING = { schedule: 4, shifts: 4, reports: 5 };
+const COMING = { reports: 5 };
 
 function currentRoute() {
   const r = location.hash.slice(1);
@@ -79,8 +88,9 @@ function renderLogin(msg = '') {
     <h1>פידבק – ממלכת החיות</h1>
     <p class="muted">כניסה לעובדים ולמנהל</p>
     <form id="loginForm">
-      <label for="u">שם משתמש<input id="u" dir="ltr" autocomplete="username" autocapitalize="none" required></label>
+      <label for="u">שם משתמש<input id="u" dir="ltr" autocomplete="username" autocapitalize="none" required value="${esc(remember() ? ls.get('feedback-user') || '' : '')}"></label>
       <label for="p">סיסמה<input id="p" type="password" dir="ltr" autocomplete="current-password" required></label>
+      <label class="check" for="rem"><input type="checkbox" id="rem" ${remember() ? 'checked' : ''}> זכור אותי במכשיר הזה</label>
       <p class="err" id="lerr">${esc(msg)}</p>
       <button class="btn block" id="lbtn">כניסה</button>
     </form>
@@ -92,6 +102,9 @@ function renderLogin(msg = '') {
     const u = document.getElementById('u').value.trim().toLowerCase();
     const email = u.includes('@') ? u : `${u}@${cfg.loginDomain}`;
     btn.disabled = true; err.textContent = '';
+    const rem = document.getElementById('rem').checked;
+    ls.set('feedback-remember', rem ? '1' : '0');
+    if (rem) ls.set('feedback-user', u); else ls.del('feedback-user');
     const { error } = await sb.auth.signInWithPassword({ email, password: document.getElementById('p').value });
     btn.disabled = false;
     if (error) err.textContent = /banned/i.test(error.message) ? 'החשבון הושבת. פנו למנהל.' : 'שם המשתמש או הסיסמה שגויים';
@@ -125,6 +138,8 @@ function renderView() {
   if (route === 'tasks') return me.role === 'manager' ? viewManagerTasks(view) : viewMyTasks(view);
   if (route === 'report') return viewReport(view);
   if (route === 'messages') return viewMessages(view);
+  if (route === 'schedule') return viewSchedule(view);
+  if (route === 'shifts') return viewShifts(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -144,6 +159,8 @@ const ACTIONS = {
   'report.problem': 'דיווח/ה על בעיה', 'report.shortage': 'דיווח/ה על חוסר', 'report.damaged': 'דיווח/ה על מוצר פגום',
   'report.received': 'קלט/ה סחורה', 'report.handled': 'סימן/ה דיווח כמטופל',
   'shift.in': 'נכנס/ה למשמרת', 'shift.out': 'יצא/ה ממשמרת',
+  'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
+  'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
 };
 
 async function viewHome(view) {
@@ -689,7 +706,7 @@ let liveTimer = null;
 function startLive() {
   sb.removeAllChannels();
   const ch = sb.channel('live');
-  ['tasks', 'reports', 'attendance', 'messages', 'activity_log'].forEach(table =>
+  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
   ch.subscribe();
 }
@@ -706,6 +723,295 @@ function onLive(table, { eventType, new: row }) {
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => {
     if (document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select')) return;
-    if (['home', 'tasks', 'messages'].includes(currentRoute())) { const y = scrollY; renderView(); requestAnimationFrame(() => scrollTo(0, y)); }
+    if (['home', 'tasks', 'messages', 'schedule', 'shifts'].includes(currentRoute())) { const y = scrollY; renderView(); requestAnimationFrame(() => scrollTo(0, y)); }
   }, 700);
+}
+
+// ================= שלב 4: סידור עבודה =================
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const weekStartOf = d => addDays(d, -new Date(d + 'T12:00:00Z').getUTCDay());
+const dowOf = d => new Date(d + 'T12:00:00Z').getUTCDay();
+const dayLabel = d => `${WEEKDAYS[dowOf(d)]} ${d.slice(8, 10)}.${d.slice(5, 7)}`;
+const tMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const shiftHrs = st => (tMin(st.end_time) - tMin(st.start_time)) / 60;
+const overlaps = (a, b) => tMin(a.start_time) < tMin(b.end_time) && tMin(b.start_time) < tMin(a.end_time);
+const fmtH = h => (Math.round(h * 10) / 10).toString();
+const shiftLabel = st => `${st.name} \u2066${st.start_time.slice(0, 5)}–${st.end_time.slice(0, 5)}\u2069`;
+
+// האם העובד יכול לעבוד במשמרת לפי האילוצים שהגיש
+function availOf(av, st) {
+  if (!av) return { ok: true, label: 'לא הגיש', cls: 'brand', unknown: true };
+  if (av.status === 'cant') return { ok: false, label: 'לא יכול/ה', cls: 'bad' };
+  if (av.status === 'partial') return av.allowed.includes(st.id)
+    ? { ok: true, label: 'יכול/ה', cls: 'ok' } : { ok: false, label: 'רק במשמרת אחרת', cls: 'bad' };
+  return { ok: true, label: 'יכול/ה', cls: 'ok' };
+}
+const availText = (av, shifts) => !av ? '?' : av.status === 'cant' ? '✕' : av.status === 'all' ? '✓'
+  : av.allowed.map(id => shifts.find(s => s.id === id)?.name || '').join('/');
+
+// שעות בפועל מתוך דיווחי הנוכחות
+function actualHours(rows, from) {
+  const out = {};
+  for (const a of rows) if (new Date(a.clock_in) >= from)
+    out[a.user_id] = (out[a.user_id] || 0) + ((a.clock_out ? new Date(a.clock_out) : new Date()) - new Date(a.clock_in)) / 3600000;
+  return out;
+}
+
+async function loadWeek(week) {
+  const end = addDays(week, 6);
+  const monthStart = new Date(todayIL().slice(0, 8) + '01T00:00:00');
+  const weekStartDt = new Date(weekStartOf(todayIL()) + 'T00:00:00');
+  const from = new Date(Math.min(monthStart, weekStartDt));
+  const [shifts, map, staffing, asg, avail, subs, wk, att] = await Promise.all([
+    shiftTypes(), names(),
+    sb.from('staffing').select('*').then(r => r.data || []),
+    sb.from('assignments').select('*').gte('day', week).lte('day', end).then(r => r.data || []),
+    sb.from('availability').select('*').gte('day', week).lte('day', end).then(r => r.data || []),
+    sb.from('availability_weeks').select('*').eq('week_start', week).then(r => r.data || []),
+    sb.from('schedule_weeks').select('*').eq('week_start', week).maybeSingle().then(r => r.data),
+    sb.from('attendance').select('user_id, clock_in, clock_out').gte('clock_in', from.toISOString()).then(r => r.data || []),
+  ]);
+  return { week, end, shifts, map, staffing, asg, avail, subs, wk, att, monthStart, weekStartDt,
+    days: [...Array(7)].map((_, i) => addDays(week, i)) };
+}
+
+// התנגשויות: אילוצים, שיבוץ כפול חופף, משמרת לא מאוישת
+function findIssues(W) {
+  const issues = [], bad = new Set();
+  const stById = Object.fromEntries(W.shifts.map(s => [s.id, s]));
+  for (const a of W.asg) {
+    const st = stById[a.shift_type_id]; if (!st) continue;
+    const av = availOf(W.avail.find(v => v.user_id === a.user_id && v.day === a.day), st);
+    if (!av.ok) { bad.add(a.id); issues.push(`${nameOf(W.map, a.user_id)} – ${dayLabel(a.day)} ${st.name}: ${av.label}`); }
+    const clash = W.asg.find(b => b.id < a.id && b.user_id === a.user_id && b.day === a.day && overlaps(st, stById[b.shift_type_id]));
+    if (clash) { bad.add(a.id); bad.add(clash.id); issues.push(`${nameOf(W.map, a.user_id)} משובץ/ת פעמיים בחפיפה ב-${dayLabel(a.day)}`); }
+  }
+  for (const d of W.days) for (const st of W.shifts) {
+    const need = W.staffing.find(x => x.weekday === dowOf(d) && x.shift_type_id === st.id)?.needed || 0;
+    const have = W.asg.filter(a => a.day === d && a.shift_type_id === st.id).length;
+    if (have < need) issues.push(`חסר ${need - have} ב-${dayLabel(d)} ${st.name}`);
+  }
+  return { issues, bad };
+}
+
+function plannedHours(W) {
+  const out = {};
+  for (const a of W.asg) { const st = W.shifts.find(s => s.id === a.shift_type_id); if (st) out[a.user_id] = (out[a.user_id] || 0) + shiftHrs(st); }
+  return out;
+}
+
+let schedWeek = null;
+async function viewSchedule(view) {
+  schedWeek ||= addDays(weekStartOf(todayIL()), 7);
+  view.innerHTML = '<section class="card"><p class="muted">טוען את הסידור…</p></section>';
+  const W = await loadWeek(schedWeek);
+  const [{ data: swaps }] = await Promise.all([
+    sb.from('swap_requests').select('*, a:assignments(day, shift_type_id)').eq('status', 'pending').order('created_at')]);
+  if (currentRoute() !== 'schedule') return;
+  const { issues, bad } = findIssues(W);
+  const planned = plannedHours(W);
+  const people = Object.values(W.map).filter(p => p.active);
+  const emps = people.filter(p => p.role === 'employee');
+  const published = W.wk?.status === 'published';
+  const need = (d, st) => W.staffing.find(x => x.weekday === dowOf(d) && x.shift_type_id === st.id)?.needed || 0;
+
+  view.innerHTML = `
+  <section class="card">
+    <div class="row">
+      <button class="ghost" id="wprev" aria-label="שבוע קודם">→</button>
+      <div style="text-align:center"><h2>${dayLabel(W.week)} – ${dayLabel(W.end)}</h2>
+        <span class="chip ${published ? 'ok' : 'brand'}">${published ? 'פורסם ' + fmtTime(W.wk.published_at) : 'טיוטה – העובדים עוד לא רואים'}</span></div>
+      <button class="ghost" id="wnext" aria-label="שבוע הבא">←</button>
+    </div>
+    <div class="actions"><button class="btn sun" id="auto">✨ הצעת שיבוץ אוטומטית</button><button class="btn" id="pub">${published ? 'פרסום מחדש' : 'פרסום לעובדים'}</button></div>
+    <p class="muted" style="margin:0">אילוצים הוגשו: ${W.subs.length} מתוך ${emps.length} עובדים</p>
+  </section>
+  ${swaps?.length ? `<section class="card"><h2>בקשות החלפה</h2><div class="list">${swaps.map(r => {
+      const st = W.shifts.find(s => s.id === r.a?.shift_type_id);
+      return `<div class="item" style="cursor:default"><span class="who"><b>${esc(nameOf(W.map, r.requester_id))} ← ${esc(nameOf(W.map, r.target_id))}</b>
+        <span>${r.a ? dayLabel(r.a.day) : ''} ${esc(st?.name || '')}${r.note ? ' · ' + esc(r.note) : ''}</span></span>
+        <button class="ghost" data-swap="${r.id}" data-ok="1">אישור</button><button class="ghost danger" data-swap="${r.id}" data-ok="0">דחייה</button></div>`; }).join('')}</div></section>` : ''}
+  ${issues.length ? `<section class="card issues"><h2>⚠️ ${issues.length} בעיות בסידור</h2><ul>${issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></section>`
+    : W.asg.length ? '<section class="card"><p class="chip ok" style="justify-self:start;margin:0">✓ אין התנגשויות</p></section>' : ''}
+  <section class="card"><h2>הסידור</h2><div class="sched">
+    ${W.days.map(d => `<div class="sday"><b class="sdl">${dayLabel(d)}</b>${W.shifts.map(st => {
+      const here = W.asg.filter(a => a.day === d && a.shift_type_id === st.id), n = need(d, st);
+      if (!n && !here.length) return `<div class="srow dim"><span class="sname">${esc(st.name)}</span><button class="add" data-day="${d}" data-st="${st.id}" aria-label="שיבוץ">+</button></div>`;
+      return `<div class="srow"><span class="sname">${esc(st.name)} <small class="${here.length < n ? 't-bad' : 'muted'}">${here.length}/${n}</small></span>
+        <span class="slots">${here.map(a => `<button class="slot ${bad.has(a.id) ? 'x' : ''}" data-del="${a.id}" title="הסרה">${esc(nameOf(W.map, a.user_id))}${bad.has(a.id) ? ' ⚠' : ''} ×</button>`).join('')}</span>
+        <button class="add" data-day="${d}" data-st="${st.id}" aria-label="שיבוץ">+</button></div>`;
+    }).join('')}</div>`).join('')}
+  </div></section>
+  <section class="card"><h2>אילוצי העובדים</h2><div class="tablewrap"><table class="grid7">
+    <thead><tr><th>עובד</th>${W.days.map(d => `<th>${WEEKDAYS[dowOf(d)]}</th>`).join('')}</tr></thead>
+    <tbody>${emps.map(p => { const sub = W.subs.find(x => x.user_id === p.id);
+      return `<tr><td>${esc(p.full_name)} ${sub ? '' : '<span class="chip brand">לא הגיש</span>'}${sub?.note ? `<br><small class="muted">💬 ${esc(sub.note)}</small>` : ''}</td>${W.days.map(d => {
+        const v = W.avail.find(x => x.user_id === p.id && x.day === d); const t = !v && sub ? '✓' : availText(v, W.shifts);
+        return `<td class="${t === '✕' ? 't-bad' : t === '✓' ? 't-ok' : ''}">${esc(t)}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div></section>
+  <section class="card"><h2>שעות עבודה</h2><div class="tablewrap"><table class="grid7">
+    <thead><tr><th>עובד</th><th>מתוכנן בשבוע הזה</th><th>בפועל השבוע</th><th>בפועל החודש</th></tr></thead>
+    <tbody>${(() => { const wkA = actualHours(W.att, W.weekStartDt), moA = actualHours(W.att, W.monthStart);
+      return people.map(p => `<tr><td>${esc(p.full_name)}</td><td>${fmtH(planned[p.id] || 0)}</td><td>${fmtH(wkA[p.id] || 0)}</td><td>${fmtH(moA[p.id] || 0)}</td></tr>`).join(''); })()}</tbody></table></div>
+    <p class="muted" style="margin:0;font-size:.85rem">"בפועל" מחושב מדיווחי הכניסה והיציאה. "השבוע" ו"החודש" הם הנוכחיים.</p></section>
+  <details class="card"><summary><h2 style="display:inline">כמה עובדים צריך בכל משמרת</h2></summary>
+    <div class="tablewrap"><table class="grid7"><thead><tr><th></th>${WEEKDAYS.map(w => `<th>${w}</th>`).join('')}</tr></thead>
+    <tbody>${W.shifts.map(st => `<tr><td>${esc(shiftLabel(st))}</td>${WEEKDAYS.map((_, i) => `<td><input class="need" type="number" min="0" max="9" inputmode="numeric"
+      id="need-${i}-${st.id}" data-wd="${i}" data-st="${st.id}" value="${W.staffing.find(x => x.weekday === i && x.shift_type_id === st.id)?.needed || 0}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <button class="btn" id="saveneed">שמירה</button></details>`;
+
+  const $ = id => document.getElementById(id);
+  $('wprev').onclick = () => { schedWeek = addDays(schedWeek, -7); viewSchedule(view); };
+  $('wnext').onclick = () => { schedWeek = addDays(schedWeek, 7); viewSchedule(view); };
+  $('pub').onclick = async e => {
+    e.target.disabled = true;
+    const { error } = await sb.rpc('publish_week', { p_week: W.week });
+    if (error) { e.target.disabled = false; return toast('הפרסום נכשל'); }
+    toast('הסידור פורסם ונשלחה הודעה לכל העובדים'); viewSchedule(view);
+  };
+  $('auto').onclick = async e => {
+    const b = e.target;
+    if (W.asg.length && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'ללחוץ שוב: השיבוץ הנוכחי יוחלף'; return; }
+    b.disabled = true;
+    const rows = autoSchedule(W, emps);
+    if (W.asg.length) await sb.from('assignments').delete().gte('day', W.week).lte('day', W.end);
+    const { error } = rows.length ? await sb.from('assignments').insert(rows) : {};
+    toast(error ? 'השיבוץ נכשל' : `הוצעו ${rows.length} שיבוצים. אפשר לערוך לפני הפרסום.`);
+    viewSchedule(view);
+  };
+  view.querySelector('.sched').onclick = async e => {
+    const del = e.target.closest('[data-del]'), add = e.target.closest('.add');
+    if (del) { del.disabled = true; await sb.from('assignments').delete().eq('id', del.dataset.del); return viewSchedule(view); }
+    if (add) assignDialog(W, add.dataset.day, W.shifts.find(s => s.id == add.dataset.st), people, planned, () => viewSchedule(view));
+  };
+  view.querySelectorAll('[data-swap]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const { error } = await sb.rpc('decide_swap', { p_id: +b.dataset.swap, p_approve: b.dataset.ok === '1' });
+    toast(error ? 'הפעולה נכשלה' : b.dataset.ok === '1' ? 'ההחלפה אושרה והסידור עודכן' : 'הבקשה נדחתה');
+    viewSchedule(view);
+  });
+  $('saveneed').onclick = async e => {
+    e.target.disabled = true;
+    const rows = [...view.querySelectorAll('.need')].map(i => ({ weekday: +i.dataset.wd, shift_type_id: +i.dataset.st, needed: Math.max(0, Math.min(9, +i.value || 0)) }));
+    const { error } = await sb.from('staffing').upsert(rows);
+    toast(error ? 'השמירה נכשלה' : 'נשמר'); viewSchedule(view);
+  };
+}
+
+// הצעת שיבוץ: ממלאים כל משמרת לפי הצורך, רק עם מי שיכול, לא בחפיפה, ומעדיפים את מי שיש לו פחות שעות
+function autoSchedule(W, emps) {
+  const hrs = {}, taken = [], rows = [];
+  const shifts = [...W.shifts].sort((a, b) => shiftHrs(b) - shiftHrs(a));
+  for (const d of W.days) for (const st of shifts) {
+    const n = W.staffing.find(x => x.weekday === dowOf(d) && x.shift_type_id === st.id)?.needed || 0;
+    if (!n) continue;
+    const cands = emps.map(p => ({ p, av: availOf(W.avail.find(v => v.user_id === p.id && v.day === d), st) }))
+      .filter(c => c.av.ok && !taken.some(t => t.user_id === c.p.id && t.day === d && overlaps(t.st, st)))
+      .sort((a, b) => (a.av.unknown - b.av.unknown) || ((hrs[a.p.id] || 0) - (hrs[b.p.id] || 0)) || (Math.random() - .5));
+    for (const c of cands.slice(0, n)) {
+      rows.push({ day: d, shift_type_id: st.id, user_id: c.p.id });
+      taken.push({ user_id: c.p.id, day: d, st });
+      hrs[c.p.id] = (hrs[c.p.id] || 0) + shiftHrs(st);
+    }
+  }
+  return rows;
+}
+
+function assignDialog(W, day, st, people, planned, done) {
+  const here = W.asg.filter(a => a.day === day && a.shift_type_id === st.id).map(a => a.user_id);
+  const d = openDialog(`<div class="card">
+    <div class="row"><h2>${dayLabel(day)} · ${esc(shiftLabel(st))}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <div class="list">${people.map(p => { const av = availOf(W.avail.find(v => v.user_id === p.id && v.day === day), st);
+      return `<button class="item" data-uid="${p.id}" ${here.includes(p.id) ? 'disabled' : ''}>
+        <span class="avatar">${esc(initials(p.full_name))}</span>
+        <span class="who"><b>${esc(p.full_name)}</b><span>${fmtH(planned[p.id] || 0)} שעות השבוע${here.includes(p.id) ? ' · כבר משובץ/ת' : ''}</span></span>
+        <span class="chip ${av.cls}">${av.label}</span></button>`; }).join('')}</div></div>`);
+  d.querySelector('.list').onclick = async e => {
+    const b = e.target.closest('[data-uid]'); if (!b || b.disabled) return;
+    b.disabled = true;
+    const { error } = await sb.from('assignments').insert({ day, shift_type_id: st.id, user_id: b.dataset.uid });
+    d.close(); toast(error ? 'השיבוץ נכשל' : 'שובץ'); done();
+  };
+}
+
+// ---------- משמרות – עובד ----------
+async function viewShifts(view) {
+  view.innerHTML = '<section class="card"><p class="muted">טוען…</p></section>';
+  const today = todayIL(), next = addDays(weekStartOf(today), 7);
+  const [shifts, map, { data: mine }, { data: myAvail }, { data: mySub }, { data: swaps }, { data: att }] = await Promise.all([
+    shiftTypes(), names(),
+    sb.from('assignments').select('*').eq('user_id', me.id).gte('day', today).order('day').limit(21),
+    sb.from('availability').select('*').eq('user_id', me.id).gte('day', next).lte('day', addDays(next, 6)),
+    sb.from('availability_weeks').select('*').eq('user_id', me.id).eq('week_start', next).maybeSingle(),
+    sb.from('swap_requests').select('*, a:assignments(day, shift_type_id)').or(`requester_id.eq.${me.id},target_id.eq.${me.id}`).order('created_at', { ascending: false }).limit(10),
+    sb.from('attendance').select('user_id, clock_in, clock_out').eq('user_id', me.id)
+      .gte('clock_in', new Date(Math.min(new Date(today.slice(0, 8) + '01T00:00:00'), new Date(weekStartOf(today) + 'T00:00:00'))).toISOString()),
+  ]);
+  if (currentRoute() !== 'shifts') return;
+  const days = [...new Set((mine || []).map(a => a.day))];
+  const { data: mates } = days.length ? await sb.from('assignments').select('*').in('day', days) : { data: [] };
+  const stOf = id => shifts.find(s => s.id === id);
+  const wkH = actualHours(att || [], new Date(weekStartOf(today) + 'T00:00:00'))[me.id] || 0;
+  const moH = actualHours(att || [], new Date(today.slice(0, 8) + '01T00:00:00'))[me.id] || 0;
+  const plannedWk = (mine || []).filter(a => weekStartOf(a.day) === weekStartOf(today)).reduce((t, a) => t + shiftHrs(stOf(a.shift_type_id)), 0);
+  const pendingFor = id => (swaps || []).find(r => r.assignment_id === id && r.status === 'pending');
+  const partial = shifts.filter(s => shiftHrs(s) < Math.max(...shifts.map(shiftHrs)));
+  const SW = { pending: ['brand', 'ממתינה לאישור'], approved: ['ok', 'אושרה'], rejected: ['bad', 'נדחתה'] };
+
+  view.innerHTML = `
+  <section class="kpis"><div class="kpi"><b>${fmtH(plannedWk)}</b><span>שעות מתוכננות השבוע</span></div>
+    <div class="kpi"><b>${fmtH(wkH)}</b><span>שעות בפועל השבוע</span></div><div class="kpi"><b>${fmtH(moH)}</b><span>שעות בפועל החודש</span></div></section>
+  <section class="card"><h2>המשמרות הקרובות שלי</h2><div class="list" id="myshifts">${(mine || []).length ? mine.map(a => {
+    const st = stOf(a.shift_type_id), others = (mates || []).filter(m => m.day === a.day && m.user_id !== me.id && overlaps(stOf(m.shift_type_id), st));
+    const pend = pendingFor(a.id);
+    return `<div class="item" style="cursor:default"><span class="avatar">${WEEKDAYS[dowOf(a.day)]}</span>
+      <span class="who"><b>${dayLabel(a.day)} · ${esc(shiftLabel(st))}</b><span>${others.length ? 'עם ' + others.map(m => esc(nameOf(map, m.user_id))).join(', ') : 'לבד במשמרת'}</span></span>
+      ${pend ? '<span class="chip brand">בקשת החלפה נשלחה</span>' : `<button class="ghost" data-swapfor="${a.id}">בקשת החלפה</button>`}</div>`; }).join('')
+    : '<p class="muted">אין משמרות שפורסמו עדיין</p>'}</div></section>
+  ${(swaps || []).length ? `<section class="card"><h2>בקשות החלפה</h2><div class="list">${swaps.map(r => `<div class="item" style="cursor:default">
+      <span class="who"><b>${r.a ? dayLabel(r.a.day) + ' ' + esc(stOf(r.a.shift_type_id)?.name || '') : 'משמרת'}</b>
+      <span>${r.requester_id === me.id ? 'ביקשת ש' + esc(nameOf(map, r.target_id)) + ' יחליף/תחליף אותך' : esc(nameOf(map, r.requester_id)) + ' ביקש/ה שתחליף/י אותו/ה'}</span></span>
+      <span class="chip ${SW[r.status][0]}">${SW[r.status][1]}</span>
+      ${r.status === 'pending' && r.requester_id === me.id ? `<button class="ghost danger" data-cancel="${r.id}">ביטול</button>` : ''}</div>`).join('')}</div></section>` : ''}
+  <form class="card" id="availf"><div class="row"><h2>אילוצים לשבוע ${dayLabel(next)} – ${dayLabel(addDays(next, 6))}</h2>
+      <span class="chip ${mySub ? 'ok' : 'bad'}">${mySub ? 'הוגש ' + fmtTime(mySub.submitted_at) : 'טרם הוגש'}</span></div>
+    ${[...Array(7)].map((_, i) => { const d = addDays(next, i), v = (myAvail || []).find(x => x.day === d);
+      const cur = !v ? 'all' : v.status === 'partial' ? 'p' + v.allowed[0] : v.status;
+      return `<label class="arow" for="av-${i}"><span>${dayLabel(d)}</span><select id="av-${i}" data-day="${d}">
+        <option value="all" ${cur === 'all' ? 'selected' : ''}>יכול/ה כל היום</option>
+        ${partial.map(s => `<option value="p${s.id}" ${cur === 'p' + s.id ? 'selected' : ''}>רק ${esc(shiftLabel(s))}</option>`).join('')}
+        <option value="cant" ${cur === 'cant' ? 'selected' : ''}>לא יכול/ה</option></select></label>`; }).join('')}
+    <label for="avnote">הערה למנהל (לא חובה)<textarea id="avnote" rows="2">${esc(mySub?.note)}</textarea></label>
+    <button class="btn sun block" id="avsave">${mySub ? 'עדכון האילוצים' : 'הגשת אילוצים'}</button></form>`;
+
+  view.querySelector('#availf').onsubmit = async e => {
+    e.preventDefault();
+    const btn = view.querySelector('#avsave'); btn.disabled = true;
+    const rows = [...view.querySelectorAll('#availf select')].map(sel => {
+      const v = sel.value;
+      return { user_id: me.id, day: sel.dataset.day, status: v.startsWith('p') ? 'partial' : v, allowed: v.startsWith('p') ? [+v.slice(1)] : [] };
+    });
+    const r1 = await sb.from('availability').upsert(rows);
+    const r2 = await sb.from('availability_weeks').upsert({ user_id: me.id, week_start: next, note: view.querySelector('#avnote').value.trim() || null, submitted_at: new Date().toISOString() });
+    if (r1.error || r2.error) { btn.disabled = false; return toast('השליחה נכשלה. נסו שוב.'); }
+    toast('האילוצים נשלחו למנהל'); viewShifts(view);
+  };
+  view.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
+    b.disabled = true; await sb.from('swap_requests').delete().eq('id', b.dataset.cancel); toast('הבקשה בוטלה'); viewShifts(view);
+  });
+  view.querySelectorAll('[data-swapfor]').forEach(b => b.onclick = () => {
+    const a = mine.find(x => x.id == b.dataset.swapfor);
+    const others = Object.values(map).filter(p => p.active && p.id !== me.id && p.role === 'employee');
+    const d = openDialog(`<form class="card" id="swf"><div class="row"><h2>בקשת החלפה</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+      <p style="margin:0">${dayLabel(a.day)} · ${esc(shiftLabel(stOf(a.shift_type_id)))}</p>
+      <label for="swto">מי יחליף אותך?<select id="swto" required><option value="">בחירת עובד/ת</option>${others.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select></label>
+      <label for="swnote">הערה (לא חובה)<textarea id="swnote" rows="2" placeholder="למשל: סיכמנו בינינו"></textarea></label>
+      <p class="err" id="swerr"></p><button class="btn block" id="swsend">שליחה לאישור המנהל</button></form>`);
+    d.querySelector('#swf').onsubmit = async e => {
+      e.preventDefault();
+      const btn = d.querySelector('#swsend'); btn.disabled = true;
+      const { error } = await sb.from('swap_requests').insert({ assignment_id: a.id, requester_id: me.id, target_id: d.querySelector('#swto').value, note: d.querySelector('#swnote').value.trim() || null });
+      if (error) { d.querySelector('#swerr').textContent = 'השליחה נכשלה. נסו שוב.'; btn.disabled = false; return; }
+      d.close(); toast('הבקשה נשלחה למנהל'); viewShifts(view);
+    };
+  });
 }
