@@ -1,0 +1,73 @@
+// פידבק – תזכורות פוש לתחילת משמרת ולסופה. מופעלת כל 5 דקות ע"י pg_cron.
+// פריסה: Edge Functions → shift-reminders, עם Verify JWT כבוי (נבדק סוד x-cron-secret)
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import webpush from "npm:web-push@3.6.7";
+
+const TZ = "Asia/Jerusalem";
+const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
+
+Deno.serve(async (req) => {
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const { data: secrets } = await db.from("app_secrets").select("key, value").in("key", ["cron", "vapid_public", "vapid_private"]);
+  const sec = Object.fromEntries((secrets ?? []).map((r) => [r.key, r.value]));
+  if (!sec.cron || req.headers.get("x-cron-secret") !== sec.cron) return json({ error: "forbidden" }, 403);
+  webpush.setVapidDetails("https://tal792.github.io/-/staff/", sec.vapid_public, sec.vapid_private);
+
+  // התאריך והשעה עכשיו בשעון ישראל
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date()).map((p) => [p.type, p.value]));
+  const today = `${parts.year}-${parts.month}-${parts.day}`;
+  const now = +parts.hour * 60 + +parts.minute;
+  const dow = new Date(today + "T12:00:00Z").getUTCDay();
+  const weekStart = new Date(Date.parse(today + "T12:00:00Z") - dow * 864e5).toISOString().slice(0, 10);
+
+  const { data: wk } = await db.from("schedule_weeks").select("status").eq("week_start", weekStart).maybeSingle();
+  if (wk?.status !== "published") return json({ today, sent: 0, note: "week not published" });
+
+  const { data: asg } = await db.from("assignments").select("id, user_id, shift_types(name, start_time, end_time)").eq("day", today);
+  if (!asg?.length) return json({ today, sent: 0 });
+  const users = [...new Set(asg.map((a) => a.user_id))];
+  const [{ data: open }, { data: sent }, { data: subs }] = await Promise.all([
+    db.from("attendance").select("user_id").is("clock_out", null).in("user_id", users),
+    db.from("push_sent").select("assignment_id, kind").in("assignment_id", asg.map((a) => a.id)),
+    db.from("push_subscriptions").select("*").in("user_id", users),
+  ]);
+  const onShift = new Set((open ?? []).map((a) => a.user_id));
+  const wasSent = (id: number, k: string) => (sent ?? []).some((s) => s.assignment_id === id && s.kind === k);
+  const m = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+
+  const jobs: { a: typeof asg[number]; kind: string; title: string; body: string }[] = [];
+  for (const a of asg) {
+    // deno-lint-ignore no-explicit-any
+    const st = a.shift_types as any;
+    if (!st) continue;
+    const start = m(st.start_time), end = m(st.end_time);
+    // אם העובד ממשיך מיד למשמרת נוספת, לא מזכירים לו לצאת
+    const continues = asg.some((b) => b.id !== a.id && b.user_id === a.user_id &&
+      // deno-lint-ignore no-explicit-any
+      m((b.shift_types as any).start_time) <= end && m((b.shift_types as any).end_time) > end);
+    if (now >= start && now < start + 30 && !onShift.has(a.user_id) && !wasSent(a.id, "start"))
+      jobs.push({ a, kind: "start", title: "🐾 המשמרת שלך מתחילה", body: `${st.name} ${st.start_time.slice(0, 5)}–${st.end_time.slice(0, 5)}. כשאת/ה בחנות, לחצו כדי להיכנס למשמרת.` });
+    if (!continues && now >= end && now < end + 15 && onShift.has(a.user_id) && !wasSent(a.id, "end"))
+      jobs.push({ a, kind: "end", title: "המשמרת שלך הסתיימה", body: "לא לשכוח לדווח יציאה ממשמרת 👋" });
+    if (!continues && now >= end + 15 && now < end + 120 && onShift.has(a.user_id) && !wasSent(a.id, "late_out"))
+      jobs.push({ a, kind: "late_out", title: "עדיין במשמרת?", body: `המשמרת הסתיימה ב-${st.end_time.slice(0, 5)}. לחצו כדי לדווח יציאה.` });
+  }
+
+  let delivered = 0;
+  for (const j of jobs) {
+    const payload = JSON.stringify({ title: j.title, body: j.body, url: "./#home", tag: `shift-${j.a.id}-${j.kind}` });
+    for (const s of (subs ?? []).filter((x) => x.user_id === j.a.user_id)) {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
+        delivered++;
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+      }
+    }
+    await db.from("push_sent").insert({ assignment_id: j.a.id, kind: j.kind });
+  }
+  return json({ today, now, reminders: jobs.length, delivered });
+});

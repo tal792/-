@@ -173,6 +173,7 @@ async function viewHome(view) {
     installEvent.prompt(); installEvent = null;
   };
   renderClock(document.getElementById('clock'));
+  pushCard(document.getElementById('clock'));
   if (me.role !== 'manager') return renderTodayTasks(document.getElementById('mytasks'));
   await managerSummary(view);
   await managerLive(view);
@@ -204,6 +205,7 @@ async function viewEmployees(view) {
   view.innerHTML = `<section class="card"><div class="row"><h2>עובדים</h2><button class="btn sun" id="add">+ עובד חדש</button></div>
     <div class="list" id="list"><p class="muted">טוען…</p></div></section>`;
   document.getElementById('add').onclick = () => employeeDialog(null, () => viewEmployees(view));
+  branchesCard(view);
   const { data, error } = await sb.from('profiles').select('*').order('active', { ascending: false }).order('full_name');
   const list = document.getElementById('list');
   if (error) return (list.innerHTML = `<p class="err">לא הצלחנו לטעון את העובדים</p>`);
@@ -622,17 +624,28 @@ async function renderClock(box) {
           <button class="btn" id="clockbtn">יציאה ממשמרת</button></div>`
       : `<div class="row"><div><h2>לא במשמרת</h2><span class="muted">${todayMins ? 'היום: ' + fmtDur(todayMins) : 'עוד לא נכנסת היום'}</span></div>
           <button class="btn sun" id="clockbtn">כניסה למשמרת</button></div>`;
+    if (!open && hint) box.insertAdjacentHTML('beforeend', `<p class="chip ok" style="justify-self:start;margin:0">📍 את/ה בסניף ${esc(hint)}</p>`);
     box.querySelector('#clockbtn').onclick = async e => {
       e.target.disabled = true;
+      let pos = null;
+      if (!open) {
+        const where = await whereAmI(true);
+        if (where.err && where.needed) { e.target.disabled = false; return toast(where.err); }
+        if (where.far && me.role !== 'manager') { e.target.disabled = false;
+          return toast(`כניסה למשמרת אפשרית רק מתוך החנות. את/ה במרחק ${where.far.dist} מ׳ מסניף ${where.far.name}.`); }
+        pos = where.pos;
+      }
       const { error } = open
         ? await sb.from('attendance').update({ clock_out: new Date().toISOString() }).eq('id', open.id)
-        : await sb.from('attendance').insert({ user_id: me.id });
-      if (error) { e.target.disabled = false; return toast('הפעולה נכשלה. נסו שוב.'); }
+        : await sb.from('attendance').insert({ user_id: me.id, lat: pos?.lat ?? null, lng: pos?.lng ?? null });
+      if (error) { e.target.disabled = false; return toast(error.message.includes('מתוך החנות') ? 'כניסה למשמרת אפשרית רק מתוך החנות' : 'הפעולה נכשלה. נסו שוב.'); }
       toast(open ? `יציאה נרשמה. משמרת של ${fmtDur(minsSince(open.clock_in))}` : 'כניסה למשמרת נרשמה. משמרת טובה! 🐾');
       renderClock(box);
     };
   };
+  let hint = null;
   paint();
+  if (!open) whereAmI(false).then(w => { if (w.branch && document.body.contains(box)) { hint = w.branch.name; paint(); } });
   clearInterval(clockTimer);
   if (open) clockTimer = setInterval(() => document.body.contains(box) ? paint() : clearInterval(clockTimer), 60000);
 }
@@ -640,10 +653,11 @@ async function renderClock(box) {
 // ---------- לוח בקרה: מי במשמרת, פעולות מהירות והודעות ----------
 async function managerLive(view) {
   const [{ data: onShift }, { data: msgs }, map] = await Promise.all([
-    sb.from('attendance').select('user_id, clock_in').is('clock_out', null).order('clock_in'),
+    sb.from('attendance').select('user_id, clock_in, branch_id').is('clock_out', null).order('clock_in'),
     sb.from('messages').select('*').order('created_at', { ascending: false }).limit(5),
     names(),
   ]);
+  await branches();
   const anchor = view.querySelector('.kpis');
   if (!anchor) return;
   anchor.insertAdjacentHTML('afterend', `
@@ -652,7 +666,7 @@ async function managerLive(view) {
       <div class="list">${onShift?.length ? onShift.map(a => `<div class="item" style="cursor:default">
         <span class="avatar">${esc(initials(nameOf(map, a.user_id)))}</span>
         <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
-        <span class="chip ok">במשמרת</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
+        <span class="chip ok">${esc(branchName(a.branch_id) || 'במשמרת')}</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
     <section class="card"><h2>הודעות אחרונות שנשלחו</h2><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></section>`);
   view.querySelector('#qtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), renderView);
   view.querySelector('#qmsg').onclick = () => messageDialog(map);
@@ -1014,4 +1028,91 @@ async function viewShifts(view) {
       d.close(); toast('הבקשה נשלחה למנהל'); viewShifts(view);
     };
   });
+}
+
+// ================= סניפים, מיקום והתראות =================
+let branchCache = null;
+async function branches(force) {
+  if (!branchCache || force) branchCache = (await sb.from('branches').select('*').eq('active', true).order('id')).data || [];
+  return branchCache;
+}
+const branchName = id => branchCache?.find(b => b.id === id)?.name;
+const distM = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h))); };
+const getPos = () => new Promise((res, rej) => navigator.geolocation
+  ? navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), rej,
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 })
+  : rej(new Error('no geolocation')));
+
+// איפה אני? ask=true מבקש הרשאת מיקום; אחרת בודק רק אם כבר אושרה
+async function whereAmI(ask) {
+  const list = (await branches()).filter(b => b.lat != null);
+  if (!list.length) return { needed: false };
+  if (!ask) {
+    try { if ((await navigator.permissions.query({ name: 'geolocation' })).state !== 'granted') return {}; } catch { return {}; }
+  }
+  let pos;
+  try { pos = await getPos(); }
+  catch { return { needed: true, err: 'כדי להיכנס למשמרת צריך לאשר גישה למיקום בהגדרות הדפדפן' }; }
+  const near = list.map(b => ({ ...b, dist: distM(pos, b) })).sort((a, b) => a.dist - b.dist)[0];
+  return near.dist <= near.radius_m ? { pos, branch: near, needed: true } : { pos, far: near, needed: true };
+}
+
+async function branchesCard(view) {
+  const list = await branches(true);
+  view.insertAdjacentHTML('beforeend', `<section class="card" id="branches"><h2>סניפים</h2>
+    <p class="muted" style="margin:0">עמדו בתוך הסניף ולחצו "שמירת המיקום". מרגע שנשמר מיקום, עובדים יכולים להיכנס למשמרת רק מתוך החנות.</p>
+    <div class="list">${list.map(b => `<div class="item" style="cursor:default;flex-wrap:wrap">
+      <span class="who"><b>${esc(b.name)}</b><span>${b.lat != null ? '✓ מיקום נשמר' : 'עוד לא נשמר מיקום'}</span></span>
+      <label for="rad-${b.id}" class="check" style="font-weight:400">טווח <input id="rad-${b.id}" type="number" min="30" max="2000" step="10" value="${b.radius_m}" style="width:80px"> מ׳</label>
+      <button class="btn sun" data-here="${b.id}">📍 אני בסניף – שמירת המיקום</button></div>`).join('')}</div></section>`);
+  const box = view.querySelector('#branches');
+  box.querySelectorAll('input[type=number]').forEach(i => i.onchange = async () => {
+    const v = Math.max(30, Math.min(2000, +i.value || 150));
+    const { error } = await sb.from('branches').update({ radius_m: v }).eq('id', i.id.slice(4));
+    toast(error ? 'השמירה נכשלה' : 'הטווח נשמר'); branches(true);
+  });
+  box.querySelectorAll('[data-here]').forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'מאתר מיקום…';
+    try {
+      const p = await getPos();
+      const { error } = await sb.from('branches').update({ lat: p.lat, lng: p.lng }).eq('id', b.dataset.here);
+      if (error) throw error;
+      toast(`המיקום נשמר (דיוק ${Math.round(p.acc)} מ׳)`);
+    } catch { toast('לא הצלחנו לאתר מיקום. אשרו גישה למיקום ונסו שוב.'); }
+    box.remove(); branchesCard(view);
+  });
+}
+
+// ---------- התראות פוש ----------
+const b64ToBytes = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function subscribePush() {
+  const reg = await navigator.serviceWorker.ready;
+  const { data: key } = await sb.rpc('vapid_public_key');
+  if (!key) throw new Error('no key');
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+  const j = sub.toJSON();
+  const { error } = await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, user_id: me.id, p256dh: j.keys.p256dh, auth: j.keys.auth });
+  if (error) throw error;
+}
+function pushCard(after) {
+  if (!after || !('Notification' in window) || !('PushManager' in window)) {
+    if (after && isIOS() && !isStandalone()) after.insertAdjacentHTML('afterend', '<section class="card"><p class="muted" style="margin:0">🔔 כדי לקבל תזכורות משמרת באייפון, צריך קודם להתקין את האפליקציה למסך הבית.</p></section>');
+    return;
+  }
+  if (Notification.permission === 'granted') { subscribePush().catch(() => {}); return; }
+  if (Notification.permission === 'denied') return;
+  after.insertAdjacentHTML('afterend', `<section class="card" id="pushcard"><div class="row"><div><h2>🔔 תזכורות משמרת</h2>
+    <span class="muted">התראה כשהמשמרת מתחילה וכשהיא נגמרת</span></div><button class="btn sun" id="pushon">הפעלה</button></div></section>`);
+  document.getElementById('pushon').onclick = async e => {
+    e.target.disabled = true;
+    try {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('denied');
+      await subscribePush();
+      document.getElementById('pushcard')?.remove();
+      toast('התראות הופעלו 🔔');
+    } catch { e.target.disabled = false; toast('לא ניתן להפעיל התראות. בדקו את הרשאות ההתראות בהגדרות.'); }
+  };
 }
