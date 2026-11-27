@@ -1369,8 +1369,9 @@ async function productPicker(box) {
   const cart = [];
   let size = null, qty = 1;
   box.innerHTML = `<div class="picker">
-    <label for="pp-name">מוצר<input id="pp-name" list="pp-list" autocomplete="off" placeholder="התחילו להקליד, למשל: רויאל קנין"></label>
-    <datalist id="pp-list">${list.map(p => `<option value="${esc(p.name)}"></option>`).join('')}</datalist>
+    <div class="ac"><label for="pp-name">מוצר<input id="pp-name" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
+      role="combobox" aria-autocomplete="list" aria-controls="pp-sug" aria-expanded="false" placeholder="התחילו להקליד, למשל: רויאל קנין"></label>
+      <div class="ac-list" id="pp-sug" role="listbox" hidden></div></div>
     <div id="pp-unitw" hidden><span class="muted" style="font-size:.85rem">מוצר חדש – באיזו יחידה נמדד?</span>
       <div class="unitrow">${Object.entries(UNITS).map(([k, l], i) => `<button type="button" class="unit ${i ? '' : 'on'}" data-unit="${k}">${l}</button>`).join('')}</div></div>
     <div><b style="font-size:.9rem" id="pp-sizet">גודל אריזה</b><div class="sizes" id="pp-sizes"></div></div>
@@ -1389,7 +1390,36 @@ async function productPicker(box) {
       + `<input id="pp-other" class="sz-other" placeholder="${u === 'size' ? 'מידה אחרת' : 'גודל אחר'}" value="${size && !opts.includes(size) ? esc(size) : ''}" inputmode="${u === 'size' ? 'text' : 'decimal'}">`;
   };
   paintSizes();
-  $('pp-name').oninput = () => { size = null; paintSizes(); };
+  // הצעות מוצרים בתוך האפליקציה: כל המילים שהוקלדו, בכל סדר
+  const norm = t => String(t).toLowerCase().replace(/[׳'"״\-–,.()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const idx = list.map(p => ({ p, n: norm(p.name) }));
+  let sugIdx = -1;
+  const sug = $('pp-sug'), inp = $('pp-name');
+  const closeSug = () => { sug.hidden = true; sugIdx = -1; inp.setAttribute('aria-expanded', 'false'); };
+  const paintSug = () => {
+    const q = norm(inp.value);
+    if (!q || prod()) return closeSug();
+    const words = q.split(' ');
+    const hits = idx.filter(x => words.every(w => x.n.includes(w)))
+      .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.length - b.n.length).slice(0, 8);
+    sugIdx = -1;
+    sug.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" role="option" data-i="${i}" data-name="${esc(x.p.name)}">${esc(x.p.name)}${x.p.sizes?.length ? `<small>${x.p.sizes.length === 1 ? "גודל אחד" : x.p.sizes.length + " גדלים"}</small>` : ''}</button>`).join('')
+      : '<div class="ac-none">אין מוצר כזה – יתווסף כמוצר חדש</div>';
+    sug.hidden = false; inp.setAttribute('aria-expanded', 'true');
+  };
+  const pick = name => { inp.value = name; size = null; closeSug(); paintSizes(); };
+  sug.onpointerdown = e => e.preventDefault();  // שהמקלדת לא תיסגר לפני הבחירה
+  sug.onclick = e => { const b = e.target.closest('[data-name]'); if (b) pick(b.dataset.name); };
+  inp.oninput = () => { size = null; paintSizes(); paintSug(); };
+  inp.onfocus = paintSug;
+  inp.onblur = () => setTimeout(closeSug, 150);
+  inp.onkeydown = e => {
+    const opts = [...sug.querySelectorAll('[data-name]')];
+    if (sug.hidden || !opts.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length; opts.forEach((o, i) => o.classList.toggle('on', i === sugIdx)); }
+    else if (e.key === 'Enter') { e.preventDefault(); pick(opts[Math.max(0, sugIdx)].dataset.name); }
+    else if (e.key === 'Escape') closeSug();
+  };
   box.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { unit = b.dataset.unit; box.querySelectorAll('[data-unit]').forEach(x => x.classList.toggle('on', x === b)); paintSizes(); });
   $('pp-sizes').onclick = e => { const b = e.target.closest('[data-size]'); if (b) { size = b.dataset.size; paintSizes(); } };
   $('pp-sizes').oninput = e => { if (e.target.id === 'pp-other') { size = e.target.value.trim() || null; box.querySelectorAll('.sz.on').forEach(x => x.classList.remove('on')); } };

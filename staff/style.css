@@ -167,6 +167,15 @@ details.card summary{cursor:pointer;list-style-position:inside}
 @media (max-width:420px){.strow{grid-template-columns:1fr 1fr;}.strow input:first-child{grid-column:1/-1}}
 /* ----- מוצרים וגדלים ----- */
 .picker{display:grid;gap:12px}
+.ac{position:relative}
+.ac-list{position:absolute;inset-inline:0;top:100%;margin-top:4px;z-index:20;background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 8px 24px rgba(0,0,0,.25);max-height:min(320px,45vh);overflow-y:auto;overscroll-behavior:contain}
+.ac-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);
+  border-radius:0;padding:12px 14px;font-weight:600;cursor:pointer}
+.ac-list button:last-child{border-bottom:0}
+.ac-list button small{color:var(--muted);font-weight:400;white-space:nowrap}
+.ac-list button.on,.ac-list button:active{background:var(--brand-soft)}
+.ac-none{padding:12px 14px;color:var(--muted);font-size:.9rem}
 .sizes{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .sz{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 12px;font-weight:700;font-size:.9rem;cursor:pointer;font-variant-numeric:tabular-nums}
 .sz.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
