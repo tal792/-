@@ -29,6 +29,7 @@ if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
 
 const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
 let me = null;
+let loginNotice = ''; // הודעה שתוצג במסך הכניסה אחרי התנתקות
 
 // ---------- ניתוב ----------
 const ROUTES = {
@@ -56,7 +57,7 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 async function onSession(session) {
-  if (!session) { me = null; return renderLogin(); }
+  if (!session) { me = null; const m = loginNotice; loginNotice = ''; return renderLogin(m); }
   if (me?.id === session.user.id) return;
   const { data, error } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
   if (error || !data) { await sb.auth.signOut(); return renderLogin('לא נמצא פרופיל עובד למשתמש הזה. פנו למנהל.'); }
@@ -67,6 +68,7 @@ async function onSession(session) {
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
+  document.querySelectorAll('dialog').forEach(d => d.close());
   document.body.classList.remove('has-nav');
   $app.innerHTML = `<div class="login"><div class="card">
     <img class="logo" src="icon-192.png" alt="">
@@ -157,7 +159,9 @@ async function callAdmin(body) {
   const { data, error } = await sb.functions.invoke('admin-users', { body });
   if (error) {
     let msg = 'הפעולה נכשלה. בדקו את החיבור ונסו שוב.';
-    try { msg = (await error.context.json()).error || msg; } catch {}
+    let status = 0;
+    try { status = error.context.status; msg = (await error.context.json()).error || msg; } catch {}
+    if (status === 401) { loginNotice = 'החיבור פג. התחברו שוב.'; await sb.auth.signOut(); }
     throw new Error(msg);
   }
   return data;
@@ -215,6 +219,10 @@ function employeeDialog(p, done) {
     try {
       await callAdmin(body);
       close();
+      if (!isNew && p.id === me.id && body.password) {
+        loginNotice = 'הסיסמה הוחלפה. התחברו עם הסיסמה החדשה.';
+        return sb.auth.signOut();
+      }
       toast(isNew ? `${body.full_name} נוסף/ה. שם משתמש: ${body.username}` : 'הפרטים נשמרו');
       done();
     } catch (err) {
