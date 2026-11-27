@@ -139,3 +139,5 @@ input[type=file]::file-selector-button{border:0;border-radius:10px;background:va
 .arow select{width:auto;flex:1;max-width:260px}
 details.card summary{cursor:pointer;list-style-position:inside}
 .item:disabled{opacity:.5;cursor:default}
+.hbtns{display:flex;gap:8px}
+.card.flash{outline:3px solid var(--sun);outline-offset:2px}

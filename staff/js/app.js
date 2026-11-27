@@ -132,12 +132,16 @@ function renderShell() {
   $app.innerHTML = `
     <header class="top">
       <div><small>${esc(today)}</small><h1>שלום, ${esc(me.full_name.split(' ')[0])} 🐾</h1></div>
-      <button class="ghost" id="logout">יציאה</button>
+      <div class="hbtns"><button class="ghost" id="bell" aria-label="תזכורות משמרת">🔔</button><button class="ghost" id="logout">יציאה</button></div>
     </header>
     <main id="view"></main>
     <nav class="nav">${ROUTES[me.role].map(([k, i, t]) =>
       `<a href="#${k}" class="${k === route ? 'on' : ''}" ${k === route ? 'aria-current="page"' : ''}><span>${i}</span>${t}</a>`).join('')}</nav>`;
   document.getElementById('logout').onclick = () => sb.auth.signOut();
+  document.getElementById('bell').onclick = () => {
+    const go = () => { const c = document.getElementById('pushcard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.classList.add('flash'); } };
+    if (currentRoute() !== 'home') { location.hash = 'home'; setTimeout(go, 900); } else go();
+  };
   updateBadge();
   renderView();
 }
