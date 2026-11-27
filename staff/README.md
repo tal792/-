@@ -9,13 +9,11 @@
 
 ### 1. יצירת פרויקט Supabase
 1. נרשמים ב-https://supabase.com ולוחצים **New project**. האזור המומלץ: Frankfurt (eu-central-1).
-2. **SQL Editor → New query**: מדביקים את התוכן של `supabase/migrations/001_base.sql` ולוחצים **Run**. אחר כך עושים אותו דבר עם `002_tasks_reports.sql`.
+2. **SQL Editor → New query**: מדביקים את התוכן של `supabase/migrations/001_base.sql` ולוחצים **Run**. אחר כך עושים אותו דבר עם שאר הקבצים בתיקייה, לפי הסדר (002 עד 004).
    - סוגי המשמרות (יום מלא 09:00–19:00, בוקר, ערב) נמצאים בטבלה `shift_types`, ואפשר לערוך אותם ב-**Table Editor**.
 
 ### 2. חסימת הרשמה ציבורית
-**Authentication → Sign In / Providers**:
-- מכבים את **Allow new users to sign up**.
-- תחת Email מכבים את **Confirm email**.
+הקובץ `004_block_signup.sql` חוסם הרשמה ציבורית ברמת מסד הנתונים: משתמש חדש נוצר רק דרך הפונקציה `admin-users`. בנוסף כדאי לכבות את **Allow new users to sign up** ב-**Authentication → Sign In / Providers**.
 
 ### 3. יצירת המנהל (אתה)
 **Authentication → Users → Add user → Create new user**: מזינים אימייל וסיסמה ומסמנים **Auto Confirm User**.
@@ -24,7 +22,7 @@
 ### 4. פריסת הפונקציה ליצירת עובדים
 **Edge Functions → Deploy a new function → Via Editor**:
 - שם הפונקציה: `admin-users`
-- מדביקים את התוכן של `supabase/functions/admin-users/index.ts` ולוחצים **Deploy**.
+- מדביקים את התוכן של `supabase/functions/admin-users/index.ts`, מכבים את **Verify JWT** (האימות נעשה בקוד) ולוחצים **Deploy**.
 
 ### 5. חיבור האפליקציה
 **Project Settings → API**: מעתיקים את **Project URL** ואת המפתח **anon public** לקובץ `staff/config.js`.

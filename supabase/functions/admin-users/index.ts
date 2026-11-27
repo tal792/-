@@ -1,5 +1,5 @@
 // פידבק – יצירה ועריכה של עובדים. רק מנהל פעיל יכול לקרוא לפונקציה.
-// פריסה: Supabase → Edge Functions → Deploy a new function → שם: admin-users → הדבקה → Deploy
+// פריסה: Edge Functions → admin-users, עם Verify JWT כבוי (האימות נעשה בקוד)
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const cors = {
@@ -44,11 +44,13 @@ Deno.serve(async (req) => {
     if (!USERNAME_RE.test(username)) return json({ error: "שם משתמש: 3–30 תווים באנגלית קטנה, ספרות, נקודה או מקף" }, 400);
     if (password.length < 6) return json({ error: "הסיסמה צריכה לפחות 6 תווים" }, 400);
 
+    // קוד הזמנה סודי: בלעדיו מסד הנתונים חוסם יצירת משתמשים (אין הרשמה ציבורית)
+    const { data: secret } = await admin.from("app_secrets").select("value").eq("key", "invite").single();
     const { data, error } = await admin.auth.admin.createUser({
       email: `${username}@${LOGIN_DOMAIN}`,
       password,
       email_confirm: true,
-      user_metadata: { full_name, username },
+      user_metadata: { full_name, username, invite: secret?.value },
     });
     if (error) {
       const taken = /already|registered|exists/i.test(error.message);
