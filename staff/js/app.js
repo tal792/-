@@ -15,6 +15,19 @@ function toast(msg) {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+// עדכון אוטומטי: כשחוזרים לאפליקציה בודקים אם עלתה גרסה חדשה, ואם כן טוענים אותה
+let loadedVersion = null;
+const checkVersion = async () => {
+  try {
+    const v = (await (await fetch('version.txt', { cache: 'no-store' })).text()).trim();
+    if (loadedVersion && v && v !== loadedVersion && !document.querySelector('dialog[open]')) location.reload();
+    loadedVersion ||= v;
+  } catch {}
+};
+checkVersion();
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkVersion());
+setInterval(checkVersion, 5 * 60000);
+
 // ---------- התקנה למסך הבית ----------
 let installEvent = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
