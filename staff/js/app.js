@@ -59,6 +59,9 @@ sb.auth.onAuthStateChange((event, session) => {
 async function onSession(session) {
   if (!session) { me = null; const m = loginNotice; loginNotice = ''; return renderLogin(m); }
   if (me?.id === session.user.id) return;
+  // וידוא מול השרת שהחיבור עדיין תקף (למשל אחרי החלפת סיסמה)
+  const { error: authErr } = await sb.auth.getUser();
+  if (authErr) { loginNotice = 'החיבור פג. התחברו שוב.'; return sb.auth.signOut(); }
   const { data, error } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
   if (error || !data) { await sb.auth.signOut(); return renderLogin('לא נמצא פרופיל עובד למשתמש הזה. פנו למנהל.'); }
   if (!data.active) { await sb.auth.signOut(); return renderLogin('החשבון הושבת. פנו למנהל.'); }
