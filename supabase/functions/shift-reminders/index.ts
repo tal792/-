@@ -1,4 +1,4 @@
-// פידבק – תזכורות פוש לתחילת משמרת ולסופה. מופעלת כל 5 דקות ע"י pg_cron.
+// פידבק – תזכורות פוש לתחילת משמרת ולסופה (כל 5 דקות ע"י pg_cron), והתראות מיידיות (notify).
 // פריסה: Edge Functions → shift-reminders, עם Verify JWT כבוי (נבדק סוד x-cron-secret)
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
@@ -15,6 +15,23 @@ Deno.serve(async (req) => {
 
   // בדיקה: {"test_user": "<username>"} שולח התראת ניסיון לעובד
   const body = await req.json().catch(() => ({}));
+  // התראה מיידית (ממשימה, הודעה או דיווח): {"notify": {users, title, body, url}}
+  if (body.notify?.users?.length) {
+    const n = body.notify;
+    const { data: subs } = await db.from("push_subscriptions").select("*").in("user_id", n.users);
+    let ok = 0;
+    await Promise.all((subs ?? []).map(async (s) => {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify({ title: n.title, body: n.body, url: n.url || "./#home", tag: `n-${Date.now()}` }));
+        ok++;
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+      }
+    }));
+    return json({ notify: true, delivered: ok });
+  }
   if (body.test_user) {
     const { data: u } = await db.from("profiles").select("id").eq("username", body.test_user).single();
     const { data: subs } = await db.from("push_subscriptions").select("*").eq("user_id", u?.id ?? "");
