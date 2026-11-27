@@ -57,7 +57,7 @@ let loginNotice = ''; // הודעה שתוצג במסך הכניסה אחרי ה
 const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
-    ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
+    ['orders', '🛒', 'הזמנות'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
   ],
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
@@ -159,6 +159,7 @@ function renderView() {
   if (route === 'schedule') return viewSchedule(view);
   if (route === 'shifts') return viewShifts(view);
   if (route === 'reports') return viewReports(view);
+  if (route === 'orders') return viewOrders(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -886,6 +887,15 @@ async function viewSchedule(view) {
     <tbody>${(() => { const wkA = actualHours(W.att, W.weekStartDt), moA = actualHours(W.att, W.monthStart);
       return people.map(p => `<tr><td>${esc(p.full_name)}</td><td>${fmtH(planned[p.id] || 0)}</td><td>${fmtH(wkA[p.id] || 0)}</td><td>${fmtH(moA[p.id] || 0)}</td></tr>`).join(''); })()}</tbody></table></div>
     <p class="muted" style="margin:0;font-size:.85rem">"בפועל" מחושב מדיווחי הכניסה והיציאה. "השבוע" ו"החודש" הם הנוכחיים.</p></section>
+  <details class="card" id="stypes"><summary><h2 style="display:inline">סוגי משמרות ושעות</h2></summary>
+    <div class="list">${W.shifts.map(st => `<div class="strow" data-id="${st.id}">
+      <input id="stn-${st.id}" value="${esc(st.name)}" aria-label="שם המשמרת">
+      <input id="sts-${st.id}" type="time" value="${st.start_time.slice(0, 5)}" aria-label="התחלה">
+      <input id="ste-${st.id}" type="time" value="${st.end_time.slice(0, 5)}" aria-label="סיום">
+      <button type="button" class="ghost danger" data-hide="${st.id}" title="הסרה">הסרה</button></div>`).join('')}
+      <div class="strow" data-id="new"><input id="stn-new" placeholder="משמרת חדשה, למשל: צהריים" aria-label="שם משמרת חדשה">
+        <input id="sts-new" type="time" aria-label="התחלה"><input id="ste-new" type="time" aria-label="סיום"><span></span></div></div>
+    <button class="btn" id="savest">שמירת המשמרות</button></details>
   <details class="card"><summary><h2 style="display:inline">כמה עובדים צריך בכל משמרת</h2></summary>
     <div class="tablewrap"><table class="grid7"><thead><tr><th></th>${WEEKDAYS.map(w => `<th>${w}</th>`).join('')}</tr></thead>
     <tbody>${W.shifts.map(st => `<tr><td>${esc(shiftLabel(st))}</td>${WEEKDAYS.map((_, i) => `<td><input class="need" type="number" min="0" max="9" inputmode="numeric"
@@ -921,6 +931,26 @@ async function viewSchedule(view) {
     const { error } = await sb.rpc('decide_swap', { p_id: +b.dataset.swap, p_approve: b.dataset.ok === '1' });
     toast(error ? 'הפעולה נכשלה' : b.dataset.ok === '1' ? 'ההחלפה אושרה והסידור עודכן' : 'הבקשה נדחתה');
     viewSchedule(view);
+  });
+  $('savest').onclick = async e => {
+    e.target.disabled = true;
+    const v = id => document.getElementById(id)?.value.trim();
+    for (const st of W.shifts) {
+      const row = { name: v('stn-' + st.id) || st.name, start_time: v('sts-' + st.id) || st.start_time, end_time: v('ste-' + st.id) || st.end_time };
+      if (row.end_time <= row.start_time) { e.target.disabled = false; return toast(`בשורה "${row.name}" שעת הסיום חייבת להיות אחרי ההתחלה`); }
+      if (row.name !== st.name || row.start_time !== st.start_time.slice(0, 5) || row.end_time !== st.end_time.slice(0, 5))
+        await sb.from('shift_types').update(row).eq('id', st.id);
+    }
+    if (v('stn-new') && v('sts-new') && v('ste-new')) {
+      if (v('ste-new') <= v('sts-new')) { e.target.disabled = false; return toast('במשמרת החדשה שעת הסיום חייבת להיות אחרי ההתחלה'); }
+      await sb.from('shift_types').insert({ name: v('stn-new'), start_time: v('sts-new'), end_time: v('ste-new'), sort: W.shifts.length + 1 });
+    }
+    shiftsCache = null; toast('המשמרות נשמרו'); viewSchedule(view);
+  };
+  view.querySelectorAll('[data-hide]').forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'ללחוץ שוב לאישור'; return; }
+    await sb.from('shift_types').update({ active: false }).eq('id', b.dataset.hide);
+    shiftsCache = null; toast('המשמרת הוסרה. שיבוצים קיימים נשמרים.'); viewSchedule(view);
   });
   $('saveneed').onclick = async e => {
     e.target.disabled = true;
@@ -1215,6 +1245,7 @@ async function viewReports(view) {
   <section class="card">
     <div class="seg" role="tablist"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
     <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
+    <button class="btn sun" id="csv">⬇️ ייצוא שעות לאקסל</button>
   </section>
   <section class="kpis kpis4">
     <div class="kpi"><b>${pct}%</b><span>ביצוע משימות (${done.length}/${T.length})</span></div>
@@ -1242,6 +1273,7 @@ async function viewReports(view) {
   const step = n => { rep.anchor = rep.mode === 'week' ? addDays(rep.anchor, 7 * n) : addMonths(rep.anchor, n); viewReports(view); };
   view.querySelector('#rprev').onclick = () => step(-1);
   view.querySelector('#rnext').onclick = () => step(1);
+  view.querySelector('#csv').onclick = () => exportHours(P, A, map, rows);
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => historyDialog(map[b.dataset.hist]));
 }
 
@@ -1271,4 +1303,79 @@ async function historyDialog(p) {
       <td><span class="hbar"><i style="width:${x.done / maxT * 100}%"></i></span>${x.done}</td>
       <td class="${x.late ? 't-bad' : ''}">${x.late}</td><td>${x.reps}</td></tr>`).join('')}</tbody></table></div>`;
   card.querySelector('[data-close]').onclick = () => d.close();
+}
+
+// ---------- ייצוא שעות לאקסל (CSV עם עברית) ----------
+async function exportHours(P, A, map, rows) {
+  const br = await branches();
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const dt = ts => new Date(ts).toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem' });
+  const lines = [['עובד', 'תאריך', 'כניסה', 'יציאה', 'סניף', 'שעות'].map(q).join(',')];
+  [...A].sort((a, b) => nameOf(map, a.user_id).localeCompare(nameOf(map, b.user_id), 'he') || a.clock_in.localeCompare(b.clock_in)).forEach(a => {
+    const h = ((a.clock_out ? new Date(a.clock_out) : new Date()) - new Date(a.clock_in)) / 3600e3;
+    lines.push([nameOf(map, a.user_id), dt(a.clock_in), hm(a.clock_in), a.clock_out ? hm(a.clock_out) : 'עדיין במשמרת',
+      br.find(b => b.id === a.branch_id)?.name || '', h.toFixed(2)].map(q).join(','));
+  });
+  lines.push('', ['סיכום', '', '', '', 'משמרות', 'סה"כ שעות'].map(q).join(','));
+  rows.filter(r => r.shifts).forEach(r => lines.push([r.p.full_name, '', '', '', r.shifts, r.hrs.toFixed(2)].map(q).join(',')));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const name = `שעות ${P.label.replace(/[\\/:*?"<>|]/g, '-')}.csv`;
+  try {
+    const file = new File([blob], name, { type: 'text/csv' });
+    if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], title: name });
+  } catch (e) { if (e?.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('הקובץ ירד. אפשר לפתוח אותו באקסל.');
+}
+
+// ================= רשימת הזמנות מספקים =================
+async function viewOrders(view) {
+  view.innerHTML = '<section class="card"><p class="muted">טוען…</p></section>';
+  const [map, { data }] = await Promise.all([names(),
+    sb.from('reports').select('*').eq('kind', 'shortage').or('status.eq.open,handled_at.gte."' + new Date(Date.now() - 14 * 864e5).toISOString() + '"')
+      .order('created_at', { ascending: false })]);
+  if (currentRoute() !== 'orders') return;
+  const all = data || [];
+  const toOrder = all.filter(r => r.status === 'open' && !r.ordered_at);
+  const ordered = all.filter(r => r.status === 'open' && r.ordered_at);
+  const done = all.filter(r => r.status === 'handled');
+  const row = (r, btns) => `<div class="item" style="cursor:default">
+    <span class="who"><b>${esc(r.title)}${r.quantity ? ' · ' + esc(r.quantity) : ''}</b>
+    <span>${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)}${r.ordered_at ? ' · הוזמן ' + fmtTime(r.ordered_at) : ''}${r.details ? ' · ' + esc(r.details) : ''}</span></span>${btns}</div>`;
+  view.innerHTML = `
+  <form class="card" id="of"><h2>🛒 רשימת הזמנה</h2>
+    <p class="muted" style="margin:0">כל דיווחי "חוסר במלאי" של העובדים נכנסים לכאן אוטומטית. אפשר גם להוסיף פריט.</p>
+    <div class="grid2"><label for="oitem">פריט<input id="oitem" required placeholder="למשל: רויאל קנין 15 ק״ג"></label>
+      <label for="oqty">כמות<input id="oqty" placeholder="למשל: 4 שקים"></label></div>
+    <button class="btn">הוספה לרשימה</button></form>
+  <section class="card"><div class="row"><h2>להזמין (${toOrder.length})</h2>
+      ${toOrder.length ? '<button class="btn sun" id="share">📤 שליחה לספק</button>' : ''}</div>
+    <div class="list">${toOrder.length ? toOrder.map(r => row(r, `<button class="ghost" data-ord="${r.id}">הוזמן ✓</button>`)).join('') : '<p class="muted">אין חוסרים פתוחים 🎉</p>'}</div></section>
+  ${ordered.length ? `<section class="card"><h2>הוזמן – ממתין להגעה (${ordered.length})</h2><div class="list">${ordered.map(r => row(r,
+      `<button class="ghost" data-got="${r.id}">התקבל</button><button class="ghost danger" data-undo="${r.id}" title="ביטול הזמנה">↺</button>`)).join('')}</div></section>` : ''}
+  ${done.length ? `<details class="card"><summary><h2 style="display:inline">התקבל ב-14 הימים האחרונים (${done.length})</h2></summary>
+      <div class="list">${done.map(r => row(r, '<span class="chip ok">התקבל</span>')).join('')}</div></details>` : ''}`;
+
+  const upd = async (id, patch, msg) => {
+    const { error } = await sb.from('reports').update(patch).eq('id', id);
+    toast(error ? 'הפעולה נכשלה' : msg); viewOrders(view);
+  };
+  view.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.ord, { ordered_at: new Date().toISOString(), ordered_by: me.id }, 'סומן כהוזמן'); });
+  view.querySelectorAll('[data-got]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.got, { status: 'handled' }, 'סומן שהתקבל'); });
+  view.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.undo, { ordered_at: null, ordered_by: null }, 'הוחזר לרשימת ההזמנה'); });
+  view.querySelector('#of').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.from('reports').insert({ kind: 'shortage', title: view.querySelector('#oitem').value.trim(),
+      quantity: view.querySelector('#oqty').value.trim() || null, created_by: me.id });
+    toast(error ? 'ההוספה נכשלה' : 'נוסף לרשימה'); viewOrders(view);
+  };
+  const share = view.querySelector('#share');
+  if (share) share.onclick = async () => {
+    const text = 'שלום, אשמח להזמין:\n' + toOrder.map(r => `• ${r.title}${r.quantity ? ' – ' + r.quantity : ''}`).join('\n') + '\nתודה, פידבק – ממלכת החיות';
+    try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e?.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); toast('הרשימה הועתקה. אפשר להדביק בוואטסאפ לספק.'); }
+    catch { location.href = 'https://wa.me/?text=' + encodeURIComponent(text); }
+  };
 }

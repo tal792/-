@@ -160,3 +160,8 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .linkbtn{background:none;border:0;padding:0;color:var(--brand);font-weight:700;cursor:pointer;text-align:start;text-decoration:underline;text-underline-offset:3px}
 .hbar{display:inline-block;width:60px;height:8px;background:var(--brand-soft);border-radius:99px;overflow:hidden;margin-inline-end:8px;vertical-align:middle}
 .hbar i{display:block;height:100%;background:var(--brand)}
+
+/* ----- שיפורים ----- */
+.strow{display:grid;grid-template-columns:1fr 96px 96px auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.strow input{padding:8px}
+@media (max-width:420px){.strow{grid-template-columns:1fr 1fr;}.strow input:first-child{grid-column:1/-1}}
