@@ -165,3 +165,22 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .strow{display:grid;grid-template-columns:1fr 96px 96px auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .strow input{padding:8px}
 @media (max-width:420px){.strow{grid-template-columns:1fr 1fr;}.strow input:first-child{grid-column:1/-1}}
+/* ----- מוצרים וגדלים ----- */
+.picker{display:grid;gap:12px}
+.sizes{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.sz{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 12px;font-weight:700;font-size:.9rem;cursor:pointer;font-variant-numeric:tabular-nums}
+.sz.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.sz-other{width:110px;padding:8px 10px;border-style:dashed}
+.unitrow{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:3px;margin-top:4px}
+.unit{flex:1;border:0;background:none;text-align:center;font-size:.8rem;padding:7px 2px;border-radius:8px;color:var(--muted);font-weight:700;cursor:pointer}
+.unit.on{background:var(--surface);color:var(--brand)}
+.stepper{display:flex;align-items:center;gap:12px}
+.stepper button{width:40px;height:40px;border:0;border-radius:10px;background:var(--brand-soft);color:var(--brand);font-weight:800;font-size:1.3rem;cursor:pointer}
+.stepper b{font-family:var(--display);font-size:1.4rem;min-width:28px;text-align:center;font-variant-numeric:tabular-nums}
+.pgroup{display:grid;gap:6px;padding:10px 0;border-top:1px solid var(--line)}
+.wrow{display:grid;grid-template-columns:minmax(90px,auto) 1fr auto;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
+.w{font-weight:700}
+.btns{display:flex;gap:6px}
+.catrow{display:grid;grid-template-columns:1.4fr 90px 1fr auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.catrow input,.catrow select{padding:8px}
+@media (max-width:480px){.catrow{grid-template-columns:1fr 1fr}.catrow input:first-child{grid-column:1/-1}}

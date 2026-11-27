@@ -593,8 +593,10 @@ async function viewReport(view) {
       <fieldset class="kinds"><legend class="sr">סוג הדיווח</legend>
         ${Object.entries(KINDS).map(([k, [i, l]], n) => `<label class="kind" for="rk-${k}"><input type="radio" name="rk" id="rk-${k}" value="${k}" ${n ? '' : 'checked'}><span>${i}</span>${l}</label>`).join('')}
       </fieldset>
-      <label for="rtitle">מה קרה / איזה מוצר?<input id="rtitle" required placeholder="למשל: חול לחתולים 10 ק״ג"></label>
-      <label for="rqty">כמות (לא חובה)<input id="rqty" placeholder="למשל: 3 שקים"></label>
+      <div id="shortbox" hidden></div>
+      <div id="genbox" style="display:grid;gap:12px">
+      <label for="rtitle">מה קרה / איזה מוצר?<input id="rtitle" required placeholder="למשל: הפילטר באקווריום 3 לא עובד"></label>
+      <label for="rqty">כמות (לא חובה)<input id="rqty" placeholder="למשל: 3 שקים"></label></div>
       <label for="rdet">פירוט (לא חובה)<textarea id="rdet" rows="2"></textarea></label>
       ${photoField('rphoto', 'תמונה (לא חובה)')}
       <p class="err" id="rerr"></p>
@@ -602,12 +604,27 @@ async function viewReport(view) {
     </form>
     <section class="card"><h2>הדיווחים האחרונים שלי</h2><div class="list" id="myreps"><p class="muted">טוען…</p></div></section>`;
   bindPreview(view, 'rphoto');
+  const picker = await productPicker(document.getElementById('shortbox'));
+  const syncKind = () => {
+    const short = view.querySelector('input[name=rk]:checked').value === 'shortage';
+    document.getElementById('shortbox').hidden = !short; document.getElementById('genbox').hidden = short;
+    document.getElementById('rtitle').required = !short;
+  };
+  view.querySelectorAll('input[name=rk]').forEach(r => r.onchange = syncKind); syncKind();
   document.getElementById('rf').onsubmit = async e => {
     e.preventDefault();
     const q = id => document.getElementById(id), btn = q('rsave');
     btn.disabled = true; q('rerr').textContent = '';
     try {
       const file = q('rphoto').files[0];
+      if (view.querySelector('input[name=rk]:checked').value === 'shortage') {
+        const rows = await picker.toReports();
+        if (!rows.length) throw new Error('הוסיפו לפחות פריט אחד לרשימה');
+        const photo_path = file ? await uploadPhoto(file) : null;
+        const { error } = await sb.from('reports').insert(rows.map((r, i) => ({ ...r, details: q('rdet').value.trim() || null, photo_path: i ? null : photo_path, created_by: me.id })));
+        if (error) throw new Error('השליחה נכשלה. נסו שוב.');
+        toast('החוסרים נשלחו למנהל'); return viewReport(view);
+      }
       const photo_path = file ? await uploadPhoto(file) : null;
       const { error } = await sb.from('reports').insert({
         kind: view.querySelector('input[name=rk]:checked').value, title: q('rtitle').value.trim(),
@@ -1330,50 +1347,165 @@ async function exportHours(P, A, map, rows) {
   toast('הקובץ ירד. אפשר לפתוח אותו באקסל.');
 }
 
-// ================= רשימת הזמנות מספקים =================
+// ================= מוצרים, גדלים והזמנות מספקים =================
+const UNITS = { kg: 'ק״ג', g: 'גרם', l: 'ליטר', size: 'מידה', unit: 'יחידות' };
+const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+const sizeKey = s => { const n = parseFloat(String(s).replace(',', '.')); if (!isNaN(n)) return n;
+  const i = SIZE_ORDER.indexOf(String(s).toUpperCase()); return i < 0 ? 1e6 : 1e5 + i; };
+const sortSizes = arr => [...arr].sort((a, b) => sizeKey(a) - sizeKey(b) || String(a).localeCompare(String(b)));
+const sizeLabel = (size, unit) => !size ? '' : unit === 'size' ? String(size).toUpperCase() : unit === 'unit' ? `${size} יח׳` : `${size} ${UNITS[unit] || ''}`;
+let productsCache = null;
+async function products(force) {
+  if (!productsCache || force) productsCache = (await sb.from('products').select('*').eq('active', true).order('name')).data || [];
+  return productsCache;
+}
+
+// בורר מוצר + גודל + כמות, עם רשימת פריטים. מחזיר toReports() לשמירה.
+async function productPicker(box) {
+  const list = await products(true);
+  const cart = [];
+  let size = null, qty = 1;
+  box.innerHTML = `<div class="picker">
+    <label for="pp-name">מוצר<input id="pp-name" list="pp-list" autocomplete="off" placeholder="התחילו להקליד, למשל: רויאל קנין"></label>
+    <datalist id="pp-list">${list.map(p => `<option value="${esc(p.name)}"></option>`).join('')}</datalist>
+    <div id="pp-unitw" hidden><span class="muted" style="font-size:.85rem">מוצר חדש – באיזו יחידה נמדד?</span>
+      <div class="unitrow">${Object.entries(UNITS).map(([k, l], i) => `<button type="button" class="unit ${i ? '' : 'on'}" data-unit="${k}">${l}</button>`).join('')}</div></div>
+    <div><b style="font-size:.9rem">גודל אריזה</b><div class="sizes" id="pp-sizes"></div></div>
+    <div class="row" style="justify-content:flex-start;gap:14px"><b style="font-size:.9rem">כמות</b>
+      <div class="stepper"><button type="button" data-q="-1" aria-label="פחות">−</button><b id="pp-qty">1</b><button type="button" data-q="1" aria-label="יותר">+</button></div></div>
+    <button type="button" class="btn" id="pp-add">+ הוספה לרשימה</button>
+    <div class="list" id="pp-cart"></div></div>`;
+  const $ = id => box.querySelector('#' + id);
+  let unit = 'kg';
+  const prod = () => list.find(p => p.name === $('pp-name').value.trim());
+  const paintSizes = () => {
+    const p = prod(); $('pp-unitw').hidden = !!p || !$('pp-name').value.trim();
+    const u = p?.unit || unit, opts = sortSizes(p?.sizes || []);
+    $('pp-sizes').innerHTML = opts.map(s => `<button type="button" class="sz ${s === size ? 'on' : ''}" data-size="${esc(s)}">${esc(sizeLabel(s, u))}</button>`).join('')
+      + `<input id="pp-other" class="sz-other" placeholder="${u === 'size' ? 'מידה אחרת' : 'גודל אחר'}" value="${size && !opts.includes(size) ? esc(size) : ''}" inputmode="${u === 'size' ? 'text' : 'decimal'}">`;
+  };
+  paintSizes();
+  $('pp-name').oninput = () => { size = null; paintSizes(); };
+  box.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { unit = b.dataset.unit; box.querySelectorAll('[data-unit]').forEach(x => x.classList.toggle('on', x === b)); paintSizes(); });
+  $('pp-sizes').onclick = e => { const b = e.target.closest('[data-size]'); if (b) { size = b.dataset.size; paintSizes(); } };
+  $('pp-sizes').oninput = e => { if (e.target.id === 'pp-other') { size = e.target.value.trim() || null; box.querySelectorAll('.sz.on').forEach(x => x.classList.remove('on')); } };
+  box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { qty = Math.max(1, Math.min(999, qty + +b.dataset.q)); $('pp-qty').textContent = qty; });
+  const paintCart = () => {
+    $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item" style="cursor:default"><span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
+      <span class="chip ok">× ${c.qty}</span><button type="button" class="ghost danger" data-rm="${i}" aria-label="הסרה">✕</button></div>`).join('');
+  };
+  $('pp-cart').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { cart.splice(+b.dataset.rm, 1); paintCart(); } };
+  $('pp-add').onclick = () => {
+    const name = $('pp-name').value.trim();
+    if (!name) return toast('בחרו או הקלידו מוצר');
+    const p = prod(), u = p?.unit || unit;
+    const same = cart.find(c => c.name === name && c.size === size);
+    if (same) same.qty += qty; else cart.push({ name, product: p, unit: u, size, qty });
+    $('pp-name').value = ''; size = null; qty = 1; $('pp-qty').textContent = 1; paintSizes(); paintCart(); $('pp-name').focus();
+  };
+  return {
+    async toReports() {
+      if ($('pp-name').value.trim()) $('pp-add').click();  // פריט שהוקלד ולא נוסף
+      const out = [];
+      for (const c of cart) {
+        let p = c.product || (await products()).find(x => x.name === c.name);
+        if (!p) {  // מוצר חדש נכנס לקטלוג
+          const { data } = await sb.from('products').insert({ name: c.name, unit: c.unit, sizes: c.size ? [c.size] : [], created_by: me.id }).select().single();
+          p = data || { id: null, unit: c.unit };
+        }
+        out.push({ kind: 'shortage', title: c.name, product_id: p.id, size: c.size, qty: c.qty,
+          quantity: [sizeLabel(c.size, c.unit), '× ' + c.qty].filter(Boolean).join(' ') });
+      }
+      productsCache = null;
+      return out;
+    },
+  };
+}
+
+// קיבוץ חוסרים: מוצר ← גודל (ממוין מקטן לגדול), עם סכום כמויות
+function groupShortages(rows, prods) {
+  const groups = {};
+  for (const r of rows) {
+    const p = prods.find(x => x.id === r.product_id);
+    const key = p ? 'p' + p.id : 't' + r.title;
+    const g = groups[key] ||= { name: p?.name || r.title, unit: p?.unit, lines: {} };
+    const sk = r.size || (r.product_id ? '' : r.quantity || '');
+    const l = g.lines[sk] ||= { size: r.size, legacy: !r.product_id ? r.quantity : null, qty: 0, ids: [], who: new Set() };
+    l.qty += r.qty || 0; l.ids.push(r.id); l.who.add(r.created_by);
+  }
+  return Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'he')).map(g => ({ ...g,
+    lines: Object.values(g.lines).sort((a, b) => sizeKey(a.size ?? '') - sizeKey(b.size ?? '')) }));
+}
+const lineText = (g, l) => [l.size ? sizeLabel(l.size, g.unit) : l.legacy, l.qty ? '× ' + l.qty : ''].filter(Boolean).join(' ') || '—';
+
 async function viewOrders(view) {
   view.innerHTML = '<section class="card"><p class="muted">טוען…</p></section>';
-  const [map, { data }] = await Promise.all([names(),
+  const [map, prods, { data }] = await Promise.all([names(), products(true),
     sb.from('reports').select('*').eq('kind', 'shortage').or('status.eq.open,handled_at.gte."' + new Date(Date.now() - 14 * 864e5).toISOString() + '"')
       .order('created_at', { ascending: false })]);
   if (currentRoute() !== 'orders') return;
   const all = data || [];
-  const toOrder = all.filter(r => r.status === 'open' && !r.ordered_at);
-  const ordered = all.filter(r => r.status === 'open' && r.ordered_at);
-  const done = all.filter(r => r.status === 'handled');
-  const row = (r, btns) => `<div class="item" style="cursor:default">
-    <span class="who"><b>${esc(r.title)}${r.quantity ? ' · ' + esc(r.quantity) : ''}</b>
-    <span>${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)}${r.ordered_at ? ' · הוזמן ' + fmtTime(r.ordered_at) : ''}${r.details ? ' · ' + esc(r.details) : ''}</span></span>${btns}</div>`;
+  const toOrder = groupShortages(all.filter(r => r.status === 'open' && !r.ordered_at), prods);
+  const ordered = groupShortages(all.filter(r => r.status === 'open' && r.ordered_at), prods);
+  const done = groupShortages(all.filter(r => r.status === 'handled'), prods);
+  const nItems = gs => gs.reduce((t, g) => t + g.lines.length, 0);
+  const groupCard = (g, btns) => `<div class="pgroup"><div class="row"><b>${esc(g.name)}</b>${g.lines.length > 1 ? `<span class="chip ok">${g.lines.length} ${g.unit === 'size' ? 'מידות' : 'גדלים'}</span>` : ''}</div>
+    ${g.lines.map(l => `<div class="wrow"><span class="w">${esc(lineText(g, l))}</span>
+      <span class="muted" style="font-size:.8rem">${[...l.who].map(id => esc(nameOf(map, id))).join(', ')}</span>${btns(l.ids.join(','))}</div>`).join('')}</div>`;
   view.innerHTML = `
-  <form class="card" id="of"><h2>🛒 רשימת הזמנה</h2>
-    <p class="muted" style="margin:0">כל דיווחי "חוסר במלאי" של העובדים נכנסים לכאן אוטומטית. אפשר גם להוסיף פריט.</p>
-    <div class="grid2"><label for="oitem">פריט<input id="oitem" required placeholder="למשל: רויאל קנין 15 ק״ג"></label>
-      <label for="oqty">כמות<input id="oqty" placeholder="למשל: 4 שקים"></label></div>
-    <button class="btn">הוספה לרשימה</button></form>
-  <section class="card"><div class="row"><h2>להזמין (${toOrder.length})</h2>
-      ${toOrder.length ? '<button class="btn sun" id="share">📤 שליחה לספק</button>' : ''}</div>
-    <div class="list">${toOrder.length ? toOrder.map(r => row(r, `<button class="ghost" data-ord="${r.id}">הוזמן ✓</button>`)).join('') : '<p class="muted">אין חוסרים פתוחים 🎉</p>'}</div></section>
-  ${ordered.length ? `<section class="card"><h2>הוזמן – ממתין להגעה (${ordered.length})</h2><div class="list">${ordered.map(r => row(r,
-      `<button class="ghost" data-got="${r.id}">התקבל</button><button class="ghost danger" data-undo="${r.id}" title="ביטול הזמנה">↺</button>`)).join('')}</div></section>` : ''}
-  ${done.length ? `<details class="card"><summary><h2 style="display:inline">התקבל ב-14 הימים האחרונים (${done.length})</h2></summary>
-      <div class="list">${done.map(r => row(r, '<span class="chip ok">התקבל</span>')).join('')}</div></details>` : ''}`;
+  <section class="card"><div class="row"><h2>🛒 להזמין (${nItems(toOrder)})</h2>${toOrder.length ? '<button class="btn sun" id="share">📤 שליחה לספק</button>' : ''}</div>
+    ${toOrder.length ? toOrder.map(g => groupCard(g, ids => `<button class="ghost" data-ord="${ids}">הוזמן ✓</button>`)).join('') : '<p class="muted">אין חוסרים פתוחים 🎉</p>'}</section>
+  ${ordered.length ? `<section class="card"><h2>הוזמן – ממתין להגעה (${nItems(ordered)})</h2>${ordered.map(g => groupCard(g,
+      ids => `<span class="btns"><button class="ghost" data-got="${ids}">התקבל</button><button class="ghost danger" data-undo="${ids}" aria-label="ביטול הזמנה">↺</button></span>`)).join('')}</section>` : ''}
+  <form class="card" id="of"><h2>הוספה לרשימה</h2><div id="opick"></div><button class="btn block">שמירה ברשימת ההזמנה</button></form>
+  ${done.length ? `<details class="card"><summary><h2 style="display:inline">התקבל ב-14 הימים האחרונים (${nItems(done)})</h2></summary>
+      ${done.map(g => groupCard(g, () => '<span class="chip ok">התקבל</span>')).join('')}</details>` : ''}
+  <details class="card" id="catalog"><summary><h2 style="display:inline">קטלוג מוצרים וגדלים (${prods.length})</h2></summary>
+    <p class="muted" style="margin:0">הגדלים מופרדים בפסיק, למשל: 1, 3, 15, 20 או S, M, L. העובדים בוחרים מהרשימה הזו.</p>
+    ${prods.map(p => `<div class="catrow" data-pid="${p.id}"><input id="pn-${p.id}" value="${esc(p.name)}" aria-label="שם מוצר">
+      <select id="pu-${p.id}" aria-label="יחידה">${Object.entries(UNITS).map(([k, l]) => `<option value="${k}" ${p.unit === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input id="ps-${p.id}" value="${esc(sortSizes(p.sizes).join(', '))}" aria-label="גדלים" dir="ltr">
+      <button type="button" class="ghost danger" data-del="${p.id}">הסרה</button></div>`).join('')}
+    <div class="catrow"><input id="pn-new" placeholder="מוצר חדש" aria-label="שם מוצר חדש">
+      <select id="pu-new" aria-label="יחידה">${Object.entries(UNITS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+      <input id="ps-new" placeholder="1, 3, 15" aria-label="גדלים" dir="ltr"><span></span></div>
+    <button class="btn" id="savecat" type="button">שמירת הקטלוג</button></details>`;
 
-  const upd = async (id, patch, msg) => {
-    const { error } = await sb.from('reports').update(patch).eq('id', id);
+  const upd = async (ids, patch, msg) => {
+    const { error } = await sb.from('reports').update(patch).in('id', ids.split(',').map(Number));
     toast(error ? 'הפעולה נכשלה' : msg); viewOrders(view);
   };
   view.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.ord, { ordered_at: new Date().toISOString(), ordered_by: me.id }, 'סומן כהוזמן'); });
   view.querySelectorAll('[data-got]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.got, { status: 'handled' }, 'סומן שהתקבל'); });
   view.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.undo, { ordered_at: null, ordered_by: null }, 'הוחזר לרשימת ההזמנה'); });
+  const picker = await productPicker(view.querySelector('#opick'));
   view.querySelector('#of').onsubmit = async e => {
     e.preventDefault();
-    const { error } = await sb.from('reports').insert({ kind: 'shortage', title: view.querySelector('#oitem').value.trim(),
-      quantity: view.querySelector('#oqty').value.trim() || null, created_by: me.id });
-    toast(error ? 'ההוספה נכשלה' : 'נוסף לרשימה'); viewOrders(view);
+    const rows = await picker.toReports();
+    if (!rows.length) return toast('הוסיפו לפחות פריט אחד');
+    const { error } = await sb.from('reports').insert(rows.map(r => ({ ...r, created_by: me.id })));
+    toast(error ? 'השמירה נכשלה' : 'נוסף לרשימת ההזמנה'); viewOrders(view);
   };
+  const splitSizes = v => sortSizes([...new Set(v.split(/[,،]/).map(x => x.trim()).filter(Boolean))]);
+  view.querySelector('#savecat').onclick = async e => {
+    e.target.disabled = true;
+    const v = id => view.querySelector('#' + id)?.value.trim() || '';
+    for (const p of prods) {
+      const row = { name: v('pn-' + p.id) || p.name, unit: v('pu-' + p.id), sizes: splitSizes(v('ps-' + p.id)) };
+      if (row.name !== p.name || row.unit !== p.unit || row.sizes.join() !== sortSizes(p.sizes).join())
+        await sb.from('products').update(row).eq('id', p.id);
+    }
+    if (v('pn-new')) await sb.from('products').insert({ name: v('pn-new'), unit: v('pu-new'), sizes: splitSizes(v('ps-new')), created_by: me.id });
+    toast('הקטלוג נשמר'); viewOrders(view);
+  };
+  view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'לאשר?'; return; }
+    await sb.from('products').update({ active: false }).eq('id', b.dataset.del); toast('המוצר הוסר מהקטלוג'); viewOrders(view);
+  });
   const share = view.querySelector('#share');
   if (share) share.onclick = async () => {
-    const text = 'שלום, אשמח להזמין:\n' + toOrder.map(r => `• ${r.title}${r.quantity ? ' – ' + r.quantity : ''}`).join('\n') + '\nתודה, פידבק – ממלכת החיות';
+    const text = 'שלום, אשמח להזמין:\n\n' + toOrder.map(g => `*${g.name}*\n` + g.lines.map(l => `• ${lineText(g, l)}`).join('\n')).join('\n\n')
+      + '\n\nתודה, פידבק – ממלכת החיות';
     try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e?.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text); toast('הרשימה הועתקה. אפשר להדביק בוואטסאפ לספק.'); }
     catch { location.href = 'https://wa.me/?text=' + encodeURIComponent(text); }
