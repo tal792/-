@@ -42,7 +42,7 @@ const ROUTES = {
     ['report', '📣', 'דיווח'], ['messages', '💬', 'הודעות'],
   ],
 };
-const COMING = { schedule: 4, shifts: 4, reports: 5, messages: 3 };
+const COMING = { schedule: 4, shifts: 4, reports: 5 };
 
 function currentRoute() {
   const r = location.hash.slice(1);
@@ -57,7 +57,7 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 async function onSession(session) {
-  if (!session) { me = null; const m = loginNotice; loginNotice = ''; return renderLogin(m); }
+  if (!session) { me = null; sb.removeAllChannels(); const m = loginNotice; loginNotice = ''; return renderLogin(m); }
   if (me?.id === session.user.id) return;
   // וידוא מול השרת שהחיבור עדיין תקף (למשל אחרי החלפת סיסמה)
   const { error: authErr } = await sb.auth.getUser();
@@ -67,6 +67,7 @@ async function onSession(session) {
   if (!data.active) { await sb.auth.signOut(); return renderLogin('החשבון הושבת. פנו למנהל.'); }
   me = data;
   renderShell();
+  startLive();
 }
 
 // ---------- כניסה ----------
@@ -111,11 +112,19 @@ function renderShell() {
     <nav class="nav">${ROUTES[me.role].map(([k, i, t]) =>
       `<a href="#${k}" class="${k === route ? 'on' : ''}" ${k === route ? 'aria-current="page"' : ''}><span>${i}</span>${t}</a>`).join('')}</nav>`;
   document.getElementById('logout').onclick = () => sb.auth.signOut();
+  updateBadge();
+  renderView();
+}
+
+function renderView() {
+  const route = currentRoute();
   const view = document.getElementById('view');
+  clearInterval(clockTimer);
   if (route === 'home') return viewHome(view);
   if (route === 'employees') return viewEmployees(view);
   if (route === 'tasks') return me.role === 'manager' ? viewManagerTasks(view) : viewMyTasks(view);
   if (route === 'report') return viewReport(view);
+  if (route === 'messages') return viewMessages(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -134,10 +143,11 @@ const ACTIONS = {
   'task.created': 'יצר/ה משימה', 'task.done': 'ביצע/ה', 'task.reopened': 'החזיר/ה לביצוע',
   'report.problem': 'דיווח/ה על בעיה', 'report.shortage': 'דיווח/ה על חוסר', 'report.damaged': 'דיווח/ה על מוצר פגום',
   'report.received': 'קלט/ה סחורה', 'report.handled': 'סימן/ה דיווח כמטופל',
+  'shift.in': 'נכנס/ה למשמרת', 'shift.out': 'יצא/ה ממשמרת',
 };
 
 async function viewHome(view) {
-  view.innerHTML = installCard() + (me.role === 'manager'
+  view.innerHTML = '<section class="card clock" id="clock"><p class="muted">טוען…</p></section>' + installCard() + (me.role === 'manager'
     ? `<section class="card"><div class="row"><h2>פעילות אחרונה</h2><a class="chip brand" href="#employees">ניהול עובדים</a></div><div id="feed" class="muted">טוען…</div></section>`
     : `<section class="card" id="mytasks"><h2>המשימות שלי היום</h2><p class="muted">טוען…</p></section>`);
   const ib = document.getElementById('install');
@@ -145,17 +155,20 @@ async function viewHome(view) {
     if (!installEvent) return toast('פתחו את תפריט הדפדפן ובחרו "התקנת אפליקציה"');
     installEvent.prompt(); installEvent = null;
   };
+  renderClock(document.getElementById('clock'));
   if (me.role !== 'manager') return renderTodayTasks(document.getElementById('mytasks'));
   await managerSummary(view);
+  await managerLive(view);
   const { data } = await sb.from('activity_log').select('action, created_at, details, actor:profiles(full_name)')
     .order('created_at', { ascending: false }).limit(10);
   const feed = document.getElementById('feed');
   if (!feed) return;
   feed.innerHTML = data?.length
     ? data.map(a => `<div class="row" style="justify-content:flex-start"><span class="chip brand">${fmtTime(a.created_at)}</span>
-        <span>${esc(a.actor?.full_name || '—')} ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name || a.details?.title ? ': ' + esc(a.details.full_name || a.details.title) : ''}${a.details?.photo ? ' 📷' : ''}</span></div>`).join('')
+        <span>${actorLine(a)}</span></div>`).join('')
     : 'עדיין אין פעילות. התחילו בהוספת עובדים.';
 }
+const actorLine = a => `${esc(a.actor?.full_name || '—')} ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name || a.details?.title ? ': ' + esc(a.details.full_name || a.details.title) : ''}${a.details?.minutes ? ` (${fmtDur(a.details.minutes)})` : ''}${a.details?.photo ? ' 📷' : ''}`;
 
 // ---------- ניהול עובדים (מנהל) ----------
 async function callAdmin(body) {
@@ -570,4 +583,129 @@ async function viewReport(view) {
     sb.from('reports').select('*').eq('created_by', me.id).order('created_at', { ascending: false }).limit(10), names()]);
   const box = document.getElementById('myreps');
   if (box) box.innerHTML = data?.length ? data.map(r => reportRow(r, map, {}, false)).join('') : '<p class="muted">עדיין לא שלחת דיווחים</p>';
+}
+
+// ================= שלב 3: נוכחות, זמן אמת והודעות =================
+let clockTimer = null;
+const fmtDur = mins => { mins = Math.max(0, Math.round(mins)); const h = Math.floor(mins / 60), m = mins % 60; return h ? `${h}:${String(m).padStart(2, '0')} שע׳` : `${m} דק׳`; };
+const minsSince = d => (Date.now() - new Date(d)) / 60000;
+
+// ---------- כניסה ויציאה ממשמרת ----------
+async function renderClock(box) {
+  if (!box) return;
+  const start = new Date(todayIL() + 'T00:00:00');
+  const { data } = await sb.from('attendance').select('*').eq('user_id', me.id)
+    .or(`clock_out.is.null,clock_in.gte."${start.toISOString()}"`).order('clock_in', { ascending: false });
+  const open = data?.find(a => !a.clock_out);
+  const todayMins = (data || []).filter(a => new Date(a.clock_in) >= start)
+    .reduce((t, a) => t + ((a.clock_out ? new Date(a.clock_out) : new Date()) - new Date(a.clock_in)) / 60000, 0);
+  const paint = () => {
+    box.innerHTML = open
+      ? `<div class="row"><div><h2>את/ה במשמרת 🟢</h2><span class="muted">מ-${hm(open.clock_in)} · ${fmtDur(minsSince(open.clock_in))}</span></div>
+          <button class="btn" id="clockbtn">יציאה ממשמרת</button></div>`
+      : `<div class="row"><div><h2>לא במשמרת</h2><span class="muted">${todayMins ? 'היום: ' + fmtDur(todayMins) : 'עוד לא נכנסת היום'}</span></div>
+          <button class="btn sun" id="clockbtn">כניסה למשמרת</button></div>`;
+    box.querySelector('#clockbtn').onclick = async e => {
+      e.target.disabled = true;
+      const { error } = open
+        ? await sb.from('attendance').update({ clock_out: new Date().toISOString() }).eq('id', open.id)
+        : await sb.from('attendance').insert({ user_id: me.id });
+      if (error) { e.target.disabled = false; return toast('הפעולה נכשלה. נסו שוב.'); }
+      toast(open ? `יציאה נרשמה. משמרת של ${fmtDur(minsSince(open.clock_in))}` : 'כניסה למשמרת נרשמה. משמרת טובה! 🐾');
+      renderClock(box);
+    };
+  };
+  paint();
+  clearInterval(clockTimer);
+  if (open) clockTimer = setInterval(() => document.body.contains(box) ? paint() : clearInterval(clockTimer), 60000);
+}
+
+// ---------- לוח בקרה: מי במשמרת, פעולות מהירות והודעות ----------
+async function managerLive(view) {
+  const [{ data: onShift }, { data: msgs }, map] = await Promise.all([
+    sb.from('attendance').select('user_id, clock_in').is('clock_out', null).order('clock_in'),
+    sb.from('messages').select('*').order('created_at', { ascending: false }).limit(5),
+    names(),
+  ]);
+  const anchor = view.querySelector('.kpis');
+  if (!anchor) return;
+  anchor.insertAdjacentHTML('afterend', `
+    <div class="actions"><button class="btn sun" id="qtask">+ משימה לעובד</button><button class="btn" id="qmsg">✉️ הודעה לעובדים</button></div>
+    <section class="card"><div class="row"><h2>במשמרת עכשיו</h2><span class="chip ${onShift?.length ? 'ok' : 'brand'}">${onShift?.length || 0}</span></div>
+      <div class="list">${onShift?.length ? onShift.map(a => `<div class="item" style="cursor:default">
+        <span class="avatar">${esc(initials(nameOf(map, a.user_id)))}</span>
+        <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
+        <span class="chip ok">במשמרת</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
+    <section class="card"><h2>הודעות אחרונות שנשלחו</h2><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></section>`);
+  view.querySelector('#qtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), renderView);
+  view.querySelector('#qmsg').onclick = () => messageDialog(map);
+}
+
+const msgRow = (m, map) => `<div class="item msg" style="cursor:default">
+  <span class="who"><b style="white-space:pre-line;font-weight:600">${esc(m.body)}</b>
+  <span>${esc(nameOf(map, m.sender_id))} → ${m.recipient_id ? esc(nameOf(map, m.recipient_id)) : 'כל העובדים'} · ${fmtTime(m.created_at)}</span></span></div>`;
+
+function messageDialog(map) {
+  const emps = Object.values(map).filter(p => p.active && p.id !== me.id);
+  const d = openDialog(`<form class="card" id="mf">
+    <div class="row"><h2>הודעה לעובדים</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <label for="mto">למי<select id="mto"><option value="">כל העובדים</option>${emps.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select></label>
+    <label for="mbody">ההודעה<textarea id="mbody" rows="4" required placeholder="למשל: משלוח מגיע ב-10:30, נא לקלוט ולדווח"></textarea></label>
+    <p class="err" id="merr"></p>
+    <button class="btn block" id="msend">שליחה</button></form>`);
+  d.querySelector('#mf').onsubmit = async e => {
+    e.preventDefault();
+    const btn = d.querySelector('#msend'); btn.disabled = true;
+    const { error } = await sb.from('messages').insert({ sender_id: me.id, recipient_id: d.querySelector('#mto').value || null, body: d.querySelector('#mbody').value.trim() });
+    if (error) { d.querySelector('#merr').textContent = 'השליחה נכשלה. נסו שוב.'; btn.disabled = false; return; }
+    d.close(); toast('ההודעה נשלחה'); renderView();
+  };
+}
+
+// ---------- הודעות – עובד ----------
+const seenKey = () => 'feedback-seen-' + me.id;
+const getSeen = () => { try { return localStorage.getItem(seenKey()) || ''; } catch { return ''; } };
+async function updateBadge() {
+  if (me.role === 'manager') return;
+  const { count } = await sb.from('messages').select('id', { count: 'exact', head: true }).gt('created_at', getSeen() || '1970-01-01');
+  const a = document.querySelector('.nav a[href="#messages"]');
+  if (!a) return;
+  a.querySelector('.badge')?.remove();
+  if (count && currentRoute() !== 'messages') a.insertAdjacentHTML('beforeend', `<b class="badge">${count}</b>`);
+}
+async function viewMessages(view) {
+  view.innerHTML = '<section class="card"><h2>הודעות מהמנהל</h2><div class="list" id="msgs"><p class="muted">טוען…</p></div></section>';
+  const [{ data }, map] = await Promise.all([sb.from('messages').select('*').order('created_at', { ascending: false }).limit(50), names()]);
+  const seen = getSeen();
+  const box = document.getElementById('msgs');
+  if (!box) return;
+  box.innerHTML = data?.length ? data.map(m => msgRow(m, map).replace('item msg', 'item msg' + (m.created_at > seen ? ' new' : ''))).join('') : '<p class="muted">אין הודעות עדיין</p>';
+  if (data?.[0]) try { localStorage.setItem(seenKey(), data[0].created_at); } catch {}
+  updateBadge();
+}
+
+// ---------- עדכונים בזמן אמת ----------
+let liveTimer = null;
+function startLive() {
+  sb.removeAllChannels();
+  const ch = sb.channel('live');
+  ['tasks', 'reports', 'attendance', 'messages', 'activity_log'].forEach(table =>
+    ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
+  ch.subscribe();
+}
+function onLive(table, { eventType, new: row }) {
+  if (eventType === 'INSERT') {
+    if (me.role !== 'manager' && table === 'messages') toast('💬 הודעה חדשה מהמנהל');
+    if (me.role !== 'manager' && table === 'tasks' && !row.template_id) toast('✅ משימה חדשה: ' + row.title);
+    if (me.role === 'manager' && table === 'activity_log' && row.actor_id !== me.id) {
+      names().then(map => toast(actorLine({ ...row, actor: map[row.actor_id] }).replace(/<[^>]+>/g, '')));
+    }
+  }
+  if (table === 'messages') updateBadge();
+  // רענון המסך הפתוח (לא באמצע מילוי טופס)
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    if (document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select')) return;
+    if (['home', 'tasks', 'messages'].includes(currentRoute())) { const y = scrollY; renderView(); requestAnimationFrame(() => scrollTo(0, y)); }
+  }, 700);
 }

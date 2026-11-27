@@ -1,13 +1,13 @@
 :root{
   --bg:#EEF4F2; --surface:#FFFFFF; --ink:#16302E; --muted:#5E7673; --line:#D7E3E0;
-  --brand:#0E6B63; --brand-ink:#FFFFFF; --brand-soft:#D6EBE7; --sun:#F4B400; --sun-ink:#2A2200;
+  --brand:#0E6B63; --brand-ink:#FFFFFF; --brand-soft:#D6EBE7; --sun:#F4B400; --sun-ink:#2A2200; --sun-soft:#FFF1C7;
   --ok:#2E9E5B; --warn:#E08A00; --bad:#D2453B;
   --display:"Rubik",system-ui,sans-serif; --body:"Assistant",system-ui,sans-serif;
   --r:16px; --nav-h:64px;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#0C1716; --surface:#152423; --ink:#E4F0EE; --muted:#93AAA6; --line:#24403C;
-  --brand:#2F9F93; --brand-soft:#1C3936; --sun:#FFC93C; color-scheme:dark }}
+  --brand:#2F9F93; --brand-soft:#1C3936; --sun:#FFC93C; --sun-soft:#3A3115; color-scheme:dark }}
 
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
@@ -108,3 +108,10 @@ fieldset{border:0;padding:0;margin:0}
 [hidden]{display:none!important}
 input[type=file]{padding:8px}
 input[type=file]::file-selector-button{border:0;border-radius:10px;background:var(--brand-soft);color:var(--brand);font:inherit;font-weight:700;padding:8px 14px;margin-inline-end:10px;cursor:pointer}
+
+/* ----- שלב 3 ----- */
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.clock h2{font-size:1.05rem}
+.nav a{position:relative}
+.badge{position:absolute;top:2px;inset-inline-start:calc(50% + 6px);background:var(--bad);color:#fff;border-radius:999px;font-size:.68rem;min-width:18px;height:18px;display:grid;place-items:center;padding:0 5px}
+.item.msg.new{background:var(--sun-soft);border-radius:12px;padding-inline:10px}
