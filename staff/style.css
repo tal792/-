@@ -220,3 +220,4 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .shotn{font-weight:700;color:var(--muted)}.shotn.ok{color:var(--ok)}
 .shots.view .shot{width:72px;height:72px}
 .closingrow{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}.closingrow:last-child{border-bottom:0}
+.invite{margin:0;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap;font-family:var(--body);font-size:.95rem;user-select:all}

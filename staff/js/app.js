@@ -281,13 +281,29 @@ function employeeDialog(p, done) {
         loginNotice = 'הסיסמה הוחלפה. התחברו עם הסיסמה החדשה.';
         return sb.auth.signOut();
       }
-      toast(isNew ? `${body.full_name} נוסף/ה. שם משתמש: ${body.username}` : 'הפרטים נשמרו');
+      if (isNew) inviteDialog(body); else toast('הפרטים נשמרו');
       done();
     } catch (err) {
       d.querySelector('#eerr').textContent = err.message;
       btn.disabled = false;
     }
   };
+}
+
+// אחרי יצירת עובד: הודעת הצטרפות מוכנה לוואטסאפ (קישור להדרכה + פרטי כניסה)
+function inviteDialog(u) {
+  const link = new URL('join.html', location.href.split('#')[0]).href;
+  const text = `היי ${u.full_name.split(' ')[0]} 🐾\nברוכים הבאים לצוות ממלכת החיות!\n\nהאפליקציה של הצוות: ${link}\n(שם יש הסבר קצר איך מתקינים)\n\nשם משתמש: ${u.username}\nסיסמה: ${u.password}`;
+  const phone = (u.phone || '').replace(/\D/g, '').replace(/^0/, '972');
+  const d = openDialog(`<div class="card" style="display:grid;gap:12px">
+    <h2>✓ ${esc(u.full_name)} נוסף/ה</h2>
+    <p class="muted" style="margin:0">שלחו לעובד/ת את ההודעה הזו – יש בה קישור להדרכת ההתקנה ואת פרטי הכניסה:</p>
+    <pre class="invite">${esc(text)}</pre>
+    <a class="btn sun block" style="text-align:center;text-decoration:none" target="_blank" rel="noopener"
+      href="https://wa.me/${phone}?text=${encodeURIComponent(text)}">📤 שליחה בוואטסאפ${phone ? '' : ' (בחירת איש קשר)'}</a>
+    <button type="button" class="btn block" id="icopy">העתקת ההודעה</button>
+    <button type="button" class="ghost" data-close>סגירה</button></div>`);
+  d.querySelector('#icopy').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('ההודעה הועתקה'); } catch { toast('ההעתקה נכשלה – סמנו והעתיקו ידנית'); } };
 }
 
 // ================= שלב 2: משימות, דיווחים ותמונות =================
