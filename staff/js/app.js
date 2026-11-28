@@ -607,7 +607,7 @@ async function viewReport(view) {
     </form>
     <section class="card"><h2>הדיווחים האחרונים שלי</h2><div class="list" id="myreps"><p class="muted">טוען…</p></div></section>`;
   bindPreview(view, 'rphoto');
-  const picker = await productPicker(document.getElementById('shortbox'));
+  const picker = await productPicker(document.getElementById('shortbox'), 'report');
   const syncKind = () => {
     const short = view.querySelector('input[name=rk]:checked').value === 'shortage';
     document.getElementById('shortbox').hidden = !short; document.getElementById('genbox').hidden = short;
@@ -626,7 +626,7 @@ async function viewReport(view) {
         const photo_path = file ? await uploadPhoto(file) : null;
         const { error } = await sb.from('reports').insert(rows.map((r, i) => ({ ...r, details: q('rdet').value.trim() || null, photo_path: i ? null : photo_path, created_by: me.id })));
         if (error) throw new Error('השליחה נכשלה. נסו שוב.');
-        toast('החוסרים נשלחו למנהל'); return viewReport(view);
+        picker.clearDraft(); toast('החוסרים נשלחו למנהל'); return viewReport(view);
       }
       const photo_path = file ? await uploadPhoto(file) : null;
       const { error } = await sb.from('reports').insert({
@@ -1367,56 +1367,125 @@ async function products(force) {
   return productsCache;
 }
 
-// בורר מוצר + גודל + כמות, עם רשימת פריטים. מחזיר toReports() לשמירה.
-async function productPicker(box) {
+// חיפוש סלחני: בלי אמות קריאה (א/ו/י/ה/ע), אותיות סופיות, תעתיק מאנגלית, ושגיאת אות אחת
+const LAT = [['sh', 'ש'], ['ch', 'כ'], ['tz', 'צ'], ['ts', 'צ'], ['ph', 'פ'], ['th', 'ת'], ['ck', 'ק'], ['x', 'קס'],
+  ...'bבcקdדfפgגhהjגkקlלmמnנpפqקrרsסtטvוwוzזyי'.match(/../g).map(x => [x[0], x[1]])];
+const HCLS = { 'ך': 'ק', 'כ': 'ק', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ', 'ת': 'ט', 'ש': 'ס', 'ח': 'ק' };
+const normTxt = t => String(t).toLowerCase().replace(/[׳'"״\-–,.()/+]/g, ' ').replace(/\s+/g, ' ').trim();
+const skel = w => { let s = String(w).toLowerCase(); for (const [a, b] of LAT) s = s.split(a).join(b);
+  return s.replace(/[a-z0-9]/g, c => /\d/.test(c) ? c : '').replace(/./g, c => HCLS[c] ?? c).replace(/[אויהע]/g, '').replace(/(.)\1+/g, '$1'); };
+const lev1 = (a, b) => {  // האם המרחק בין המחרוזות לכל היותר 1
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+  return d + (a.length - i) + (b.length - j) <= 1;
+};
+const searchIndex = list => list.map(p => { const n = normTxt(p.name), sk = n.split(' ').map(skel).filter(Boolean); return { p, n, sk, all: sk.join('') }; });
+function searchProducts(idx, q, max = 8) {
+  const words = normTxt(q).split(' ').filter(Boolean);
+  if (!words.length) return [];
+  const qs = words.map(w => [w, skel(w)]);
+  const out = [];
+  for (const x of idx) {
+    let score = 0, tier = 3;
+    for (const [w, s] of qs) {
+      let t = 0;
+      if (x.n.includes(w)) t = 3;
+      else if (s && x.sk.some(k => k === s || (s.length >= 3 && k.startsWith(s))) || (s.length >= 4 && x.all.includes(s))) t = 2;
+      else if (s.length >= 4 && x.sk.some(k => lev1(k, s))) t = 1;
+      if (!t) { tier = 0; break; }
+      score += t; tier = Math.min(tier, t);
+    }
+    if (tier) out.push({ x, score, tier });
+  }
+  const q0 = normTxt(q);
+  return out.sort((a, b) => b.tier - a.tier || b.score - a.score || (b.x.n.startsWith(q0) - a.x.n.startsWith(q0)) || a.x.n.length - b.x.n.length)
+    .slice(0, max).map(o => o.x.p);
+}
+
+// בורר מוצרים: לחיצה על גודל מוסיפה לרשימה, כמויות ברשימה, סיכום משקל, טיוטה נשמרת במכשיר
+async function productPicker(box, draftKey) {
   const list = await products(true);
-  const cart = [];
-  let size = null, qty = 1;
+  const idx = searchIndex(list);
+  const DK = draftKey ? 'pp-draft-' + draftKey : null;
+  let cart = [];
   box.innerHTML = `<div class="picker">
+    <p class="draftnote" id="pp-draft" hidden>📝 שוחזרה רשימה שלא נשלחה <button type="button" class="ghost" id="pp-clear">ניקוי</button></p>
     <div class="ac"><label for="pp-name">מוצר<input id="pp-name" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
       role="combobox" aria-autocomplete="list" aria-controls="pp-sug" aria-expanded="false" placeholder="התחילו להקליד, למשל: רויאל קנין"></label>
       <div class="ac-list" id="pp-sug" role="listbox" hidden></div></div>
     <div id="pp-unitw" hidden><span class="muted" style="font-size:.85rem">מוצר חדש – באיזו יחידה נמדד?</span>
       <div class="unitrow">${Object.entries(UNITS).map(([k, l], i) => `<button type="button" class="unit ${i ? '' : 'on'}" data-unit="${k}">${l}</button>`).join('')}</div></div>
-    <div><b style="font-size:.9rem" id="pp-sizet">גודל אריזה</b><div class="sizes" id="pp-sizes"></div></div>
-    <div class="row" style="justify-content:flex-start;gap:14px"><b style="font-size:.9rem">כמות</b>
-      <div class="stepper"><button type="button" data-q="-1" aria-label="פחות">−</button><b id="pp-qty">1</b><button type="button" data-q="1" aria-label="יותר">+</button></div></div>
-    <button type="button" class="btn" id="pp-add">+ הוספה לרשימה</button>
-    <div class="list" id="pp-cart"></div></div>`;
+    <div id="pp-sizew" hidden><b style="font-size:.9rem" id="pp-sizet">גודל אריזה</b> <span class="muted" style="font-size:.8rem" id="pp-hint">לחיצה מוסיפה לרשימה</span>
+      <div class="sizes" id="pp-sizes"></div></div>
+    <button type="button" class="btn" id="pp-add" hidden>+ הוספה לרשימה</button>
+    <div class="list" id="pp-cart"></div>
+    <p class="pp-total" id="pp-total" hidden></p></div>`;
   const $ = id => box.querySelector('#' + id);
-  let unit = 'kg';
-  const prod = () => list.find(p => p.name === $('pp-name').value.trim());
-  const paintSizes = () => {
-    const p = prod(); $('pp-unitw').hidden = !!p || !$('pp-name').value.trim();
-    const u = p?.unit || unit, opts = sortSizes(p?.sizes || []);
-    $('pp-sizet').textContent = u === 'variant' ? 'סוג / טעם' : u === 'size' ? 'מידה' : 'גודל אריזה';
-    $('pp-sizes').innerHTML = opts.map(s => `<button type="button" class="sz ${s === size ? 'on' : ''}" data-size="${esc(s)}">${esc(sizeLabel(s, u))}</button>`).join('')
-      + `<input id="pp-other" class="sz-other" placeholder="${u === 'size' ? 'מידה אחרת' : 'גודל אחר'}" value="${size && !opts.includes(size) ? esc(size) : ''}" inputmode="${u === 'size' ? 'text' : 'decimal'}">`;
-  };
-  paintSizes();
-  // הצעות מוצרים בתוך האפליקציה: כל המילים שהוקלדו, בכל סדר
-  const norm = t => String(t).toLowerCase().replace(/[׳'"״\-–,.()]/g, ' ').replace(/\s+/g, ' ').trim();
-  const idx = list.map(p => ({ p, n: norm(p.name) }));
-  let sugIdx = -1;
   const sug = $('pp-sug'), inp = $('pp-name');
+  let unit = 'kg';
+  const prod = () => list.find(p => p.name === inp.value.trim());
+  const curUnit = () => prod()?.unit || unit;
+  const inCart = (name, size) => cart.find(c => c.name === name && (c.size || null) === (size || null));
+
+  const saveDraft = () => { if (!DK) return;
+    if (cart.length || inp.value.trim()) ls.set(DK, JSON.stringify({ at: Date.now(), name: inp.value, cart: cart.map(({ name, unit, size, qty }) => ({ name, unit, size, qty })) }));
+    else ls.del(DK); };
+  const addItem = (size, n = 1) => {
+    const name = inp.value.trim();
+    if (!name) return toast('בחרו או הקלידו מוצר');
+    const same = inCart(name, size);
+    if (same) same.qty = Math.min(999, same.qty + n); else cart.push({ name, product: prod(), unit: curUnit(), size: size || null, qty: n });
+    navigator.vibrate?.(10);
+    paintSizes(); paintCart();
+  };
+
+  const paintSizes = () => {
+    const name = inp.value.trim(), p = prod(), u = curUnit(), opts = sortSizes(p?.sizes || []);
+    $('pp-unitw').hidden = !!p || !name;
+    $('pp-sizew').hidden = !name;
+    $('pp-sizet').textContent = u === 'variant' ? 'סוג / טעם' : u === 'size' ? 'מידה' : 'גודל אריזה';
+    $('pp-hint').hidden = !opts.length;
+    const other = $('pp-other')?.value || '';
+    $('pp-sizes').innerHTML = opts.map(s => { const c = inCart(name, s);
+      return `<button type="button" class="sz ${c ? 'on' : ''}" data-size="${esc(s)}">${esc(sizeLabel(s, u))}${c ? ` <span class="szn" dir="ltr">×${c.qty}</span>` : ''}</button>`; }).join('')
+      + `<input id="pp-other" class="sz-other" placeholder="${u === 'size' ? 'מידה אחרת' : 'גודל אחר'}" value="${esc(other)}" inputmode="${u === 'size' ? 'text' : 'decimal'}" enterkeyhint="done">`;
+    paintAdd();
+  };
+  const paintAdd = () => {
+    const name = inp.value.trim(), other = $('pp-other')?.value.trim(), hasSizes = !!prod()?.sizes?.length;
+    $('pp-add').hidden = !name || (hasSizes && !other);
+    $('pp-add').textContent = other ? `+ הוספת ${sizeLabel(other, curUnit())}` : '+ הוספה לרשימה';
+  };
+  const kgOf = c => (c.unit === 'kg' || c.unit === 'g') ? weightKg(c.size, c.unit) * c.qty : 0;
+  const paintCart = () => {
+    cart.sort(byHeavy);
+    $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item pp-line"><span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
+      <div class="stepper sm"><button type="button" data-dq="-1" data-i="${i}" aria-label="פחות">−</button><b>${c.qty}</b><button type="button" data-dq="1" data-i="${i}" aria-label="יותר">+</button></div>
+      <button type="button" class="ghost danger" data-rm="${i}" aria-label="הסרה">✕</button></div>`).join('');
+    const n = cart.reduce((t, c) => t + c.qty, 0), kg = cart.reduce((t, c) => t + kgOf(c), 0);
+    $('pp-total').hidden = !cart.length;
+    $('pp-total').innerHTML = `סה״כ <b>${n}</b> ${n === 1 ? 'פריט' : 'פריטים'}${kg ? ` · <b>${+kg.toFixed(1)}</b> ק״ג` : ''}`;
+    saveDraft();
+  };
+
+  // הצעות
+  let sugIdx = -1, blurT;
   const closeSug = () => { sug.hidden = true; sugIdx = -1; inp.setAttribute('aria-expanded', 'false'); };
   const paintSug = () => {
-    const q = norm(inp.value);
-    if (!q || prod()) return closeSug();
-    const words = q.split(' ');
-    const hits = idx.filter(x => words.every(w => x.n.includes(w)))
-      .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.length - b.n.length).slice(0, 8);
+    if (!inp.value.trim() || prod()) return closeSug();
+    const hits = searchProducts(idx, inp.value);
     sugIdx = -1;
-    sug.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" role="option" data-i="${i}" data-name="${esc(x.p.name)}">${esc(x.p.name)}${x.p.sizes?.length ? `<small>${x.p.sizes.length === 1 ? "גודל אחד" : x.p.sizes.length + " גדלים"}</small>` : ''}</button>`).join('')
+    sug.innerHTML = hits.length ? hits.map((p, i) => `<button type="button" role="option" data-i="${i}" data-name="${esc(p.name)}">${esc(p.name)}${p.sizes?.length ? `<small>${p.sizes.length === 1 ? 'גודל אחד' : p.sizes.length + ' גדלים'}</small>` : ''}</button>`).join('')
       : '<div class="ac-none">אין מוצר כזה – יתווסף כמוצר חדש</div>';
     sug.hidden = false; inp.setAttribute('aria-expanded', 'true');
   };
-  const pick = name => { inp.value = name; size = null; closeSug(); paintSizes(); };
+  const pick = name => { inp.value = name; closeSug(); if ($('pp-other')) $('pp-other').value = ''; paintSizes(); saveDraft(); inp.blur(); };
   sug.onpointerdown = sug.onmousedown = e => e.preventDefault();  // שהמקלדת לא תיסגר לפני הבחירה
   sug.onclick = e => { const b = e.target.closest('[data-name]'); if (b) pick(b.dataset.name); };
-  let blurT;
-  inp.oninput = () => { clearTimeout(blurT); size = null; paintSizes(); paintSug(); };
-  inp.onfocus = () => { clearTimeout(blurT); paintSug(); };
+  inp.oninput = () => { clearTimeout(blurT); if ($('pp-other')) $('pp-other').value = ''; paintSizes(); paintSug(); saveDraft(); };
+  inp.onfocus = () => { clearTimeout(blurT); if (prod()) inp.select(); paintSug(); };  // מוצר שנבחר מסומן – הקלדה מחליפה אותו
   inp.onblur = () => { blurT = setTimeout(closeSug, 150); };
   inp.onkeydown = e => {
     const opts = [...sug.querySelectorAll('[data-name]')];
@@ -1425,27 +1494,35 @@ async function productPicker(box) {
     else if (e.key === 'Enter') { e.preventDefault(); pick(opts[Math.max(0, sugIdx)].dataset.name); }
     else if (e.key === 'Escape') closeSug();
   };
+
   box.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { unit = b.dataset.unit; box.querySelectorAll('[data-unit]').forEach(x => x.classList.toggle('on', x === b)); paintSizes(); });
-  $('pp-sizes').onclick = e => { const b = e.target.closest('[data-size]'); if (b) { size = b.dataset.size; paintSizes(); } };
-  $('pp-sizes').oninput = e => { if (e.target.id === 'pp-other') { size = e.target.value.trim() || null; box.querySelectorAll('.sz.on').forEach(x => x.classList.remove('on')); } };
-  box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { qty = Math.max(1, Math.min(999, qty + +b.dataset.q)); $('pp-qty').textContent = qty; });
-  const paintCart = () => {
-    cart.sort(byHeavy);
-    $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item" style="cursor:default"><span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
-      <span class="chip ok">× ${c.qty}</span><button type="button" class="ghost danger" data-rm="${i}" aria-label="הסרה">✕</button></div>`).join('');
+  $('pp-sizes').onclick = e => { const b = e.target.closest('[data-size]'); if (b) addItem(b.dataset.size); };
+  $('pp-sizes').oninput = e => { if (e.target.id === 'pp-other') paintAdd(); };
+  $('pp-sizes').onkeydown = e => { if (e.target.id === 'pp-other' && e.key === 'Enter') { e.preventDefault(); $('pp-add').click(); } };
+  $('pp-add').onclick = () => { const o = $('pp-other')?.value.trim() || null; addItem(o); if ($('pp-other')) $('pp-other').value = ''; paintSizes(); };
+  $('pp-cart').onclick = e => {
+    const r = e.target.closest('[data-rm]'), q = e.target.closest('[data-dq]');
+    if (r) cart.splice(+r.dataset.rm, 1);
+    else if (q) { const c = cart[+q.dataset.i]; c.qty = Math.max(1, Math.min(999, c.qty + +q.dataset.dq)); }
+    else return;
+    paintCart(); paintSizes();
   };
-  $('pp-cart').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { cart.splice(+b.dataset.rm, 1); paintCart(); } };
-  $('pp-add').onclick = () => {
-    const name = $('pp-name').value.trim();
-    if (!name) return toast('בחרו או הקלידו מוצר');
-    const p = prod(), u = p?.unit || unit;
-    const same = cart.find(c => c.name === name && c.size === size);
-    if (same) same.qty += qty; else cart.push({ name, product: p, unit: u, size, qty });
-    $('pp-name').value = ''; size = null; qty = 1; $('pp-qty').textContent = 1; paintSizes(); paintCart(); $('pp-name').focus();
-  };
+  $('pp-clear').onclick = () => { cart = []; inp.value = ''; $('pp-draft').hidden = true; paintCart(); paintSizes(); };
+
+  // שחזור טיוטה (עד שבוע)
+  try { const d = DK && JSON.parse(ls.get(DK) || 'null');
+    if (d && Date.now() - d.at < 7 * 864e5 && (d.cart?.length || d.name)) {
+      cart = (d.cart || []).map(c => ({ ...c, product: list.find(p => p.name === c.name) }));
+      inp.value = d.name || ''; $('pp-draft').hidden = false;
+    } } catch {}
+  paintSizes(); paintCart();
+
+  // מוצר שהוקלד ולא נוסף (למשל מוצר חדש בלי גודל)
+  const flushTyped = () => { if (inp.value.trim() && !cart.some(c => c.name === inp.value.trim())) $('pp-add').click(); };
   const api = {
+    clearDraft() { if (DK) ls.del(DK); },
     async toItems() {
-      if ($('pp-name').value.trim()) $('pp-add').click();  // פריט שהוקלד ולא נוסף
+      flushTyped();
       const out = [];
       for (const c of cart) {
         let p = c.product || (await products()).find(x => x.name === c.name);
@@ -1459,7 +1536,7 @@ async function productPicker(box) {
       return out;
     },
     async toReports() {
-      if ($('pp-name').value.trim()) $('pp-add').click();  // פריט שהוקלד ולא נוסף
+      flushTyped();
       const out = [];
       for (const c of cart) {
         let p = c.product || (await products()).find(x => x.name === c.name);
@@ -1532,13 +1609,13 @@ async function viewOrders(view) {
   view.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.ord, { ordered_at: new Date().toISOString(), ordered_by: me.id }, 'סומן כהוזמן'); });
   view.querySelectorAll('[data-got]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.got, { status: 'handled' }, 'סומן שהתקבל'); });
   view.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.undo, { ordered_at: null, ordered_by: null }, 'הוחזר לרשימת ההזמנה'); });
-  const picker = await productPicker(view.querySelector('#opick'));
+  const picker = await productPicker(view.querySelector('#opick'), 'orders');
   view.querySelector('#of').onsubmit = async e => {
     e.preventDefault();
     const rows = await picker.toReports();
     if (!rows.length) return toast('הוסיפו לפחות פריט אחד');
     const { error } = await sb.from('reports').insert(rows.map(r => ({ ...r, created_by: me.id })));
-    toast(error ? 'השמירה נכשלה' : 'נוסף לרשימת ההזמנה'); viewOrders(view);
+    if (!error) picker.clearDraft(); toast(error ? 'השמירה נכשלה' : 'נוסף לרשימת ההזמנה'); viewOrders(view);
   };
   const splitSizes = v => sortSizes([...new Set(v.split(/[,،]/).map(x => x.trim()).filter(Boolean))]);
   const catRow = p => `<div class="catrow" data-pid="${p.id}"><input id="pn-${p.id}" value="${esc(p.name)}" aria-label="שם מוצר">
@@ -1610,7 +1687,7 @@ async function viewGoods(view) {
   <section class="card"><h2>לליקוט (${active.length})</h2><div class="list">${active.length ? active.map(card).join('') : '<p class="muted">אין רשימות שמחכות לליקוט</p>'}</div></section>
   ${sent.length ? `<section class="card"><h2>בדרך לסניף (${sent.length})</h2><div class="list">${sent.map(card).join('')}</div></section>` : ''}
   ${got.length ? `<details class="card"><summary><h2 style="display:inline">התקבלו ב-14 הימים האחרונים (${got.length})</h2></summary><div class="list">${got.map(card).join('')}</div></details>` : ''}`;
-  const picker = await productPicker(view.querySelector('#gpick'));
+  const picker = await productPicker(view.querySelector('#gpick'), 'goods');
   view.querySelector('#gf').onsubmit = async e => {
     e.preventDefault();
     const btn = view.querySelector('#gsend'); btn.disabled = true;
@@ -1622,7 +1699,7 @@ async function viewGoods(view) {
       if (error) throw new Error('השליחה נכשלה');
       const { error: e2 } = await sb.from('goods_request_items').insert(items.map(i => ({ ...i, request_id: req.id })));
       if (e2) { await sb.from('goods_requests').delete().eq('id', req.id); throw new Error('השליחה נכשלה'); }
-      toast('הרשימה נשלחה למחסן 📋'); viewGoods(view);
+      picker.clearDraft(); toast('הרשימה נשלחה למחסן 📋'); viewGoods(view);
     } catch (err) { toast(err.message); btn.disabled = false; }
   };
   view.querySelectorAll('[data-req]').forEach(b => b.onclick = () => goodsDialog(+b.dataset.req, br, map, () => viewGoods(view)));
