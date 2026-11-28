@@ -149,9 +149,13 @@ function renderShell() {
 }
 
 function renderView() {
-  const route = currentRoute();
-  const view = document.getElementById('view');
+  // כל מסך מקבל מכל חדש: טעינה איטית של מסך קודם כותבת למכל מנותק ולא "דולפת" למסך הנוכחי
+  const old = document.getElementById('view'), view = old.cloneNode(false);
+  old.replaceWith(view);
   clearInterval(clockTimer);
+  Promise.resolve(routeTo(currentRoute(), view)).catch(e => { if (document.body.contains(view)) console.error(e); });
+}
+function routeTo(route, view) {
   if (route === 'home') return viewHome(view);
   if (route === 'employees') return viewEmployees(view);
   if (route === 'tasks') return me.role === 'manager' ? viewManagerTasks(view) : viewMyTasks(view);

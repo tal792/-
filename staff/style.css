@@ -221,3 +221,16 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .shots.view .shot{width:72px;height:72px}
 .closingrow{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}.closingrow:last-child{border-bottom:0}
 .invite{margin:0;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap;font-family:var(--body);font-size:.95rem;user-select:all}
+/* ----- תיקוני מובייל ----- */
+/* באייפון (אפליקציה מותקנת): פס קבוע מאחורי השעון/סוללה, כדי שהתוכן לא יגלול מתחתיו */
+body::before{content:'';position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--brand);z-index:40;pointer-events:none}
+.splash,.login{min-height:100dvh}
+dialog{max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px));overflow:auto;overscroll-behavior:contain}
+/* כפתורים קטנים מדי ללחיצה באצבע */
+.linkbtn{padding:8px 2px;min-height:36px}
+a.chip{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px}
+@media (max-width:420px){
+  .hbar{width:32px;margin-inline-end:4px}
+  .grid7.hist th,.grid7.hist td{padding:8px 3px}
+  .grid7.hist th:first-child,.grid7.hist td:first-child{min-width:0}
+}
