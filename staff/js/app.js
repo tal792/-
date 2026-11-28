@@ -1363,7 +1363,9 @@ async function viewReports(view) {
     <p class="muted" style="margin:0;font-size:.85rem">לחצו על שם עובד כדי לראות היסטוריית ביצועים.</p></section>
   <section class="card"><h2>דיווחים מהחנות</h2><div class="kinds">${kinds.map(k => `<div class="kind" style="cursor:default"><span>${k.i}</span>${k.l}<b style="margin-inline-start:auto">${k.n}</b></div>`).join('')}</div></section>
   ${late.length ? `<section class="card"><h2>משימות באיחור</h2><div class="list">${late.slice(0, 10).map(t => `<div class="item" style="cursor:default">
-      <span class="who"><b>${esc(t.title)}</b><span>${dayLabel(t.task_date)} · יעד ${hm(t.due_at)} · ${t.status === 'done' ? 'בוצע ' + hm(t.done_at) + ' ע״י ' + esc(nameOf(map, t.done_by)) : 'לא בוצע'}</span></span></div>`).join('')}</div>${late.length > 10 ? `<p class="muted" style="margin:0">ועוד ${late.length - 10}…</p>` : ''}</section>` : ''}`;
+      <span class="who"><b>${esc(t.title)}</b><span>${dayLabel(t.task_date)} · יעד ${hm(t.due_at)} · ${t.status === 'done' ? 'בוצע ' + hm(t.done_at) + ' ע״י ' + esc(nameOf(map, t.done_by)) : 'לא בוצע'}</span></span></div>`).join('')}</div>${late.length > 10 ? `<p class="muted" style="margin:0">ועוד ${late.length - 10}…</p>` : ''}</section>` : ''}
+  <section class="card" id="bkcard"><h2>💾 גיבויים</h2><p class="muted" style="margin:0">טוען…</p></section>`;
+  renderBackups(view.querySelector('#bkcard'));
 
   view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
     rep.mode = b.dataset.mode; rep.anchor = rep.mode === 'week' ? weekStartOf(todayIL()) : monthStartOf(todayIL()); viewReports(view);
@@ -1373,6 +1375,28 @@ async function viewReports(view) {
   view.querySelector('#rnext').onclick = () => step(1);
   view.querySelector('#csv').onclick = () => exportHours(P, A, map, rows);
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => historyDialog(map[b.dataset.hist]));
+}
+
+// גיבוי אוטומטי כל שבת בלילה (8 אחרונים נשמרים). מנהל יכול להוריד או לגבות עכשיו.
+async function renderBackups(card) {
+  const { data: files } = await sb.storage.from('backups').list('', { sortBy: { column: 'name', order: 'desc' }, limit: 8 });
+  if (!document.body.contains(card)) return;
+  const list = (files || []).filter(f => f.name.startsWith('backup-'));
+  const when = f => fmtTime(f.created_at || f.updated_at);
+  card.innerHTML = `<h2>💾 גיבויים</h2>
+    <p class="muted" style="margin:0">כל הנתונים נשמרים אוטומטית כל שבת בלילה. נשמרים 8 הגיבויים האחרונים.</p>
+    <div class="list">${list.length ? list.map(f => `<div class="item" style="cursor:default"><span class="who"><b>${when(f)}</b>
+      <span>${Math.round((f.metadata?.size || 0) / 1024)} KB</span></span><button type="button" class="ghost" data-bk="${esc(f.name)}">⬇️ הורדה</button></div>`).join('')
+      : '<p class="muted">עוד אין גיבויים</p>'}</div>
+    <button type="button" class="btn" id="bknow">גיבוי עכשיו</button>`;
+  card.onclick = async e => {
+    const b = e.target.closest('[data-bk]');
+    if (b) { const { data } = await sb.storage.from('backups').createSignedUrl(b.dataset.bk, 300, { download: true });
+      if (data?.signedUrl) location.href = data.signedUrl; else toast('ההורדה נכשלה'); }
+    if (e.target.id === 'bknow') { e.target.disabled = true; e.target.textContent = 'מגבה…';
+      const { data, error } = await sb.functions.invoke('backup', { body: {} });
+      toast(error || !data?.ok ? 'הגיבוי נכשל' : 'הגיבוי נשמר ✓'); renderBackups(card); }
+  };
 }
 
 // היסטוריית ביצועים: 8 השבועות האחרונים

@@ -9,7 +9,7 @@
 - `staff/` – PWA בלי בנייה: `index.html`, `js/app.js` (כל המסכים), `style.css`, `sw.js` (מטמון + פוש), `config.js`.
   כתובת: https://tal792.github.io/-/staff/
 - `supabase/migrations/` – תיעוד ה-SQL (כבר הוחל על הפרויקט). `supabase/functions/` – Edge Functions:
-  `admin-users` (יצירת/עריכת עובדים), `shift-reminders` (תזכורות משמרת כל 5 דק' + מצב `notify` להתראות מיידיות + `test_user`), `sync-products` (קטלוג מאתר WooCommerce).
+  `admin-users` (יצירת/עריכת עובדים), `backup` (גיבוי שבועי, שבת 02:17 UTC, לדלי `backups`, 8 אחרונים; מנהל מוריד/מגבה מסך דוחות), `shift-reminders` (תזכורות משמרת כל 5 דק' + מצב `notify` להתראות מיידיות + `test_user`), `sync-products` (קטלוג מאתר WooCommerce).
   כולן עם Verify JWT כבוי – האימות בקוד (JWT של מנהל או כותרת `x-cron-secret`).
 - Supabase project id: `bwayjtxstzsslzsiptzv` (פרנקפורט, חינמי). סודות בטבלה `app_secrets` (invite, vapid_public/private, cron).
 
@@ -35,10 +35,15 @@
 רק מנהל רואה (גם הטבלה וגם התמונות: `<uid>/closing/` חסום לעובד – מיגרציה 014). התמונות נמחקות אחרי 3 ימים ע"י `shift-reminders`
 (הרשומה נשארת עם `photos_deleted_at`).
 
+### הצטרפות עובד
+`staff/join.html` – דף הדרכת התקנה (אייפון/אנדרואיד, התראות, מיקום, היום באפליקציה). אחרי יצירת עובד נפתח `inviteDialog`
+עם הודעת וואטסאפ מוכנה (קישור + שם משתמש + סיסמה).
+
 ## משתמשים
 מנהל: `tal`. עובד: `yarden`. שם משתמש נשמר כאימייל `<username>@staff.feedback-pets.app`.
 
 ## פתוח
+- סידור השבוע לא פורסם → תזכורות משמרת לא נשלחות עד פרסום.
 - 93 מוצרי טיוטה מהאתר לא יובאו לקטלוג.
 - שאלה פתוחה: האם יש עובדי מחסן נפרדים (תפקיד "מחסן").
 - רעיונות שהוצעו ולא נבחרו עדיין: פוש לסניף/מחסן על רשימות, קיבוץ הזמנות לפי ספק + וואטסאפ, אופליין, תמונות מוצרים,
