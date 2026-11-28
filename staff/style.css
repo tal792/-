@@ -210,3 +210,13 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .pickrow.miss .w{color:var(--bad)}
 .shortbox{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--sun-soft);border:1px solid var(--sun)}
 .shortbox ul{margin:0;padding-inline-start:20px}
+.closing{display:grid;gap:12px}
+.shots{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.shot{position:relative;width:84px;height:84px;border-radius:12px;overflow:hidden;flex:none;display:block}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot button{position:absolute;top:4px;inset-inline-end:4px;width:26px;height:26px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:.8rem;cursor:pointer}
+.shot.add{border:2px dashed var(--brand);background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;align-content:center;font-size:1.6rem;cursor:pointer;line-height:1.1}
+.shot.add span{font-size:.8rem;font-weight:700}
+.shotn{font-weight:700;color:var(--muted)}.shotn.ok{color:var(--ok)}
+.shots.view .shot{width:72px;height:72px}
+.closingrow{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}.closingrow:last-child{border-bottom:0}

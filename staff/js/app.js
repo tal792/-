@@ -183,7 +183,7 @@ const ACTIONS = {
   'shift.in': 'נכנס/ה למשמרת', 'shift.out': 'יצא/ה ממשמרת',
   'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
   'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
-  'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף',
+  'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף', 'day.closed': 'סגר/ה את הסניף',
 };
 
 async function viewHome(view) {
@@ -674,6 +674,10 @@ async function renderClock(box) {
         if (where.far && me.role !== 'manager') { e.target.disabled = false;
           return toast(`כניסה למשמרת אפשרית רק מתוך החנות. את/ה במרחק ${where.far.dist} מ׳ מסניף ${where.far.name}.`); }
         pos = where.pos;
+      } else if (open.branch_id) {  // האחרון שיוצא מהסניף – סגירת יום עם תמונות
+        await branches();
+        const { data: others, error: oe } = await sb.rpc('others_on_shift', { p_branch: open.branch_id });
+        if (!oe && others === 0 && !(await closingDialog(open.branch_id))) { e.target.disabled = false; return; }
       }
       const { error } = open
         ? await sb.from('attendance').update({ clock_out: new Date().toISOString() }).eq('id', open.id)
@@ -688,6 +692,61 @@ async function renderClock(box) {
   if (!open) whereAmI(false).then(w => { if (w.branch && document.body.contains(box)) { hint = w.branch.name; paint(); } });
   clearInterval(clockTimer);
   if (open) clockTimer = setInterval(() => document.body.contains(box) ? paint() : clearInterval(clockTimer), 60000);
+}
+
+// ---------- סגירת יום: 3–5 תמונות של החנות ----------
+const CLOSE_MIN = 3, CLOSE_MAX = 5;
+function closingDialog(branchId) {
+  return new Promise(res => {
+    const files = [];
+    let done = false;
+    const bname = branchName(branchId) || 'הסניף';
+    const d = openDialog(`<div class="card closing">
+      <h2>🌙 סגירת יום · ${esc(bname)}</h2>
+      <p class="muted" style="margin:0">את/ה אחרון/ה בסניף. צלמו ${CLOSE_MIN} עד ${CLOSE_MAX} תמונות שמראות איך החנות נראית.</p>
+      <div class="shots" id="cl-shots"></div>
+      <input type="file" id="cl-file" accept="image/*" capture="environment" hidden>
+      <label for="cl-note">הערה (לא חובה)<input id="cl-note" placeholder="למשל: המזגן נשאר דלוק במחסן"></label>
+      <p class="err" id="cl-err"></p>
+      <button class="btn sun block" id="cl-save" disabled>✓ סגירת היום ויציאה</button>
+      <button type="button" class="ghost" data-close>ביטול</button></div>`);
+    d.addEventListener('close', () => res(done));
+    const $ = id => d.querySelector('#' + id), urls = [];
+    const paint = () => {
+      urls.forEach(u => URL.revokeObjectURL(u)); urls.length = 0;
+      $('cl-shots').innerHTML = files.map((f, i) => { const u = URL.createObjectURL(f); urls.push(u);
+        return `<div class="shot"><img src="${u}" alt="תמונה ${i + 1}"><button type="button" data-rm="${i}" aria-label="הסרת תמונה">✕</button></div>`; }).join('')
+        + (files.length < CLOSE_MAX ? `<button type="button" class="shot add" id="cl-add">📷<span>צילום</span></button>` : '')
+        + `<span class="shotn ${files.length >= CLOSE_MIN ? 'ok' : ''}">${files.length}/${CLOSE_MAX}${files.length >= CLOSE_MIN ? ' ✓' : ` · עוד ${CLOSE_MIN - files.length}`}</span>`;
+      $('cl-save').disabled = files.length < CLOSE_MIN;
+    };
+    $('cl-shots').onclick = e => {
+      if (e.target.closest('#cl-add')) return $('cl-file').click();
+      const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); paint(); }
+    };
+    $('cl-file').onchange = () => { const f = $('cl-file').files[0]; if (f && files.length < CLOSE_MAX) files.push(f); $('cl-file').value = ''; paint(); };
+    $('cl-save').onclick = async () => {
+      const btn = $('cl-save'); btn.disabled = true; $('cl-err').textContent = '';
+      try {
+        const photos = [];
+        for (const [i, f] of files.entries()) { btn.textContent = `מעלה תמונה ${i + 1}/${files.length}…`; photos.push(await uploadPhoto(f)); }
+        const { error } = await sb.from('day_closings').insert({ branch_id: branchId, closed_by: me.id, photos, note: $('cl-note').value.trim() || null });
+        if (error) throw new Error('שמירת הסגירה נכשלה. נסו שוב.');
+        done = true; d.close();
+      } catch (err) { $('cl-err').textContent = err.message; btn.textContent = '✓ סגירת היום ויציאה'; btn.disabled = false; }
+    };
+    paint();
+  });
+}
+// למנהל: הסגירות האחרונות עם התמונות
+async function renderClosings(anchor) {
+  const { data } = await sb.from('day_closings').select('*').order('closed_at', { ascending: false }).limit(6);
+  if (!data?.length || !document.body.contains(anchor)) return;
+  const [map, urls] = await Promise.all([names(), photoUrls(data.flatMap(c => c.photos))]);
+  anchor.insertAdjacentHTML('afterend', `<section class="card"><h2>🌙 סגירות אחרונות</h2><div class="list">${data.map(c => `<div class="closingrow">
+    <div class="row"><b>${esc(branchName(c.branch_id) || 'סניף')}</b><span class="muted">${esc(nameOf(map, c.closed_by))} · ${fmtTime(c.closed_at)}</span></div>
+    ${c.note ? `<p style="margin:0">💬 ${esc(c.note)}</p>` : ''}
+    <div class="shots view">${c.photos.map(p => urls[p] ? `<a href="${urls[p]}" target="_blank" rel="noopener" class="shot"><img src="${urls[p]}" alt="" loading="lazy"></a>` : '').join('')}</div></div>`).join('')}</div></section>`);
 }
 
 // ---------- לוח בקרה: מי במשמרת, פעולות מהירות והודעות ----------
@@ -708,6 +767,8 @@ async function managerLive(view) {
         <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
         <span class="chip ok">${esc(branchName(a.branch_id) || 'במשמרת')}</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
     <section class="card"><h2>הודעות אחרונות שנשלחו</h2><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></section>`);
+  const shiftCard = [...view.querySelectorAll('section.card')].find(x => x.textContent.includes('במשמרת עכשיו'));
+  if (shiftCard) renderClosings(shiftCard);
   view.querySelector('#qtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), renderView);
   view.querySelector('#qmsg').onclick = () => messageDialog(map);
 }
