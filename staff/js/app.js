@@ -1745,13 +1745,62 @@ async function goodsDialog(id, br, map, done) {
       if (m) { pk.checked = false; row.classList.remove('done'); } touch();
       await sb.from('goods_request_items').update({ missing: m, picked: false }).eq('id', iid); };
   });
-  const btn = (sel, fn) => { const b = d.querySelector(sel); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); d.close(); } catch {} }; };
+  const btn = (sel, fn) => { const b = d.querySelector(sel); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); d.close(); } catch { if (!b.hidden) b.disabled = false; } }; };
   btn('#gsent', async () => {
     const left = d.querySelectorAll('.pickrow:not(.done):not(.miss)').length;
     if (left && !d.querySelector('#gsent').dataset.sure) { const b = d.querySelector('#gsent'); b.dataset.sure = 1; b.disabled = false; b.textContent = `${left} פריטים לא סומנו. ללחוץ שוב לשליחה בכל זאת`; throw 0; }
-    const { error } = await sb.from('goods_requests').update({ status: 'sent' }).eq('id', id); toast(error ? 'הפעולה נכשלה' : 'סומן כנשלח לסניף 🚚');
+    // חוסרים: סומן "חסר", או לוקט פחות ממה שביקשו
+    const short = [];
+    d.querySelectorAll('.pickrow').forEach(row => { const it = items.find(x => x.id === +row.dataset.it);
+      const n = row.classList.contains('miss') ? it.qty : row.classList.contains('done') ? it.qty - Math.max(0, +row.querySelector('.pq').value || 0) : 0;
+      if (n > 0) short.push({ ...it, qty: n }); });
+    let dest = 'none';
+    if (short.length) { dest = await askShortDest(d, short); if (!dest) throw 0; }
+    const bname = br.find(b => b.id === r.branch_id)?.name || 'סניף';
+    if (dest === 'next') await shortToNextList(r, short, bname);
+    if (dest === 'supplier') {
+      const { error } = await sb.from('reports').insert(short.map(i => ({ kind: 'shortage', title: i.name, product_id: i.product_id, size: i.size, qty: i.qty,
+        quantity: [sizeLabel(i.size, i.unit), '× ' + i.qty].filter(Boolean).join(' '), details: 'חסר במחסן · ל' + bname, created_by: me.id })));
+      if (error) { toast('ההעברה להזמנה נכשלה'); throw 0; }
+    }
+    const { error } = await sb.from('goods_requests').update({ status: 'sent' }).eq('id', id);
+    toast(error ? 'הפעולה נכשלה' : dest === 'next' ? 'נשלח 🚚 החוסרים עברו לרשימה הבאה' : dest === 'supplier' ? 'נשלח 🚚 החוסרים עברו להזמנה מספק' : 'סומן כנשלח לסניף 🚚');
   });
   btn('#ggot', async () => { const { error } = await sb.from('goods_requests').update({ status: 'received' }).eq('id', id); toast(error ? 'הפעולה נכשלה' : 'הקבלה אושרה ✓'); });
   btn('#gdel', async () => { await sb.from('goods_requests').delete().eq('id', id); toast('הרשימה נמחקה'); });
+}
+// חלון בחירה: לאן עוברים החוסרים. מחזיר 'next' / 'supplier' / 'none', או null בביטול
+function askShortDest(parent, short) {
+  return new Promise(res => {
+    const box = document.createElement('div');
+    box.className = 'shortbox';
+    box.innerHTML = `<b>חסרו ${short.length} ${short.length === 1 ? 'פריט' : 'פריטים'}:</b>
+      <ul>${short.map(i => `<li>${esc(i.name)}${i.size ? ' ' + esc(sizeLabel(i.size, i.unit)) : ''} × ${i.qty}</li>`).join('')}</ul>
+      <button type="button" class="btn block" data-d="next">📋 לרשימה הבאה של הסניף</button>
+      <button type="button" class="btn block" data-d="supplier">🛒 להזמנה מספק</button>
+      <button type="button" class="ghost" data-d="none">לשלוח בלי להעביר</button>
+      <button type="button" class="ghost" data-d="">ביטול</button>`;
+    const send = parent.querySelector('#gsent'); send.hidden = true; send.after(box); box.scrollIntoView({ block: 'nearest' });
+    box.onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return;
+      box.remove(); send.hidden = false; res(b.dataset.d || null); };
+  });
+}
+// מוסיף את החוסרים לרשימה הפתוחה הבאה של הסניף, או פותח רשימה חדשה
+async function shortToNextList(r, short, bname) {
+  let { data: next } = await sb.from('goods_requests').select('id').eq('status', 'open').neq('id', r.id)
+    .filter('branch_id', r.branch_id == null ? 'is' : 'eq', r.branch_id ?? null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!next) {
+    const { data, error } = await sb.from('goods_requests').insert({ branch_id: r.branch_id, created_by: me.id,
+      note: `השלמה: חסר במחסן ברשימה מ-${fmtTime(r.created_at)}` }).select('id').single();
+    if (error) { toast('יצירת הרשימה הבאה נכשלה'); throw 0; }
+    next = data;
+  }
+  const { data: have } = await sb.from('goods_request_items').select('id,name,size,qty').eq('request_id', next.id);
+  for (const i of short) {
+    const same = (have || []).find(h => h.name === i.name && (h.size || null) === (i.size || null));
+    const { error } = same ? await sb.from('goods_request_items').update({ qty: same.qty + i.qty }).eq('id', same.id)
+      : await sb.from('goods_request_items').insert({ request_id: next.id, product_id: i.product_id, name: i.name, unit: i.unit, size: i.size, qty: i.qty });
+    if (error) { toast('העברת החוסרים נכשלה'); throw 0; }
+  }
 }
 const sortBySize = arr => [...arr].sort((a, b) => sizeKey(b.size ?? '') - sizeKey(a.size ?? ''));

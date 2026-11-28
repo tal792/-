@@ -208,3 +208,5 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .pickrow .pq{padding:6px;text-align:center}
 .pickrow.done .w{text-decoration:line-through;color:var(--ok)}
 .pickrow.miss .w{color:var(--bad)}
+.shortbox{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--sun-soft);border:1px solid var(--sun)}
+.shortbox ul{margin:0;padding-inline-start:20px}
