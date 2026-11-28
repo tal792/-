@@ -323,9 +323,9 @@ async function compressImage(file) {
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', 0.72));
 }
-async function uploadPhoto(file) {
+async function uploadPhoto(file, sub = '') {
   const blob = await compressImage(file);
-  const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const path = `${me.id}/${sub ? sub + '/' : ''}${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
   const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
   if (error) throw new Error('העלאת התמונה נכשלה. נסו שוב.');
   return path;
@@ -703,7 +703,7 @@ function closingDialog(branchId) {
     const bname = branchName(branchId) || 'הסניף';
     const d = openDialog(`<div class="card closing">
       <h2>🌙 סגירת יום · ${esc(bname)}</h2>
-      <p class="muted" style="margin:0">את/ה אחרון/ה בסניף. צלמו ${CLOSE_MIN} עד ${CLOSE_MAX} תמונות שמראות איך החנות נראית.</p>
+      <p class="muted" style="margin:0">את/ה אחרון/ה בסניף. צלמו ${CLOSE_MIN} עד ${CLOSE_MAX} תמונות שמראות איך החנות נראית. רק המנהל רואה אותן, והן נמחקות אחרי 3 ימים.</p>
       <div class="shots" id="cl-shots"></div>
       <input type="file" id="cl-file" accept="image/*" capture="environment" hidden>
       <label for="cl-note">הערה (לא חובה)<input id="cl-note" placeholder="למשל: המזגן נשאר דלוק במחסן"></label>
@@ -729,7 +729,7 @@ function closingDialog(branchId) {
       const btn = $('cl-save'); btn.disabled = true; $('cl-err').textContent = '';
       try {
         const photos = [];
-        for (const [i, f] of files.entries()) { btn.textContent = `מעלה תמונה ${i + 1}/${files.length}…`; photos.push(await uploadPhoto(f)); }
+        for (const [i, f] of files.entries()) { btn.textContent = `מעלה תמונה ${i + 1}/${files.length}…`; photos.push(await uploadPhoto(f, 'closing')); }
         const { error } = await sb.from('day_closings').insert({ branch_id: branchId, closed_by: me.id, photos, note: $('cl-note').value.trim() || null });
         if (error) throw new Error('שמירת הסגירה נכשלה. נסו שוב.');
         done = true; d.close();
@@ -746,6 +746,7 @@ async function renderClosings(anchor) {
   anchor.insertAdjacentHTML('afterend', `<section class="card"><h2>🌙 סגירות אחרונות</h2><div class="list">${data.map(c => `<div class="closingrow">
     <div class="row"><b>${esc(branchName(c.branch_id) || 'סניף')}</b><span class="muted">${esc(nameOf(map, c.closed_by))} · ${fmtTime(c.closed_at)}</span></div>
     ${c.note ? `<p style="margin:0">💬 ${esc(c.note)}</p>` : ''}
+    ${c.photos_deleted_at ? '<p class="muted" style="margin:0;font-size:.85rem">התמונות נמחקו אוטומטית אחרי 3 ימים</p>' : ''}
     <div class="shots view">${c.photos.map(p => urls[p] ? `<a href="${urls[p]}" target="_blank" rel="noopener" class="shot"><img src="${urls[p]}" alt="" loading="lazy"></a>` : '').join('')}</div></div>`).join('')}</div></section>`);
 }
 

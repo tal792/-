@@ -46,6 +46,14 @@ Deno.serve(async (req) => {
     return json({ test: true, subscriptions: subs?.length ?? 0, delivered: ok });
   }
 
+  // תמונות סגירת יום נשמרות 3 ימים בלבד
+  const { data: old } = await db.from("day_closings").select("id, photos")
+    .lt("closed_at", new Date(Date.now() - 3 * 864e5).toISOString()).is("photos_deleted_at", null).limit(50);
+  for (const c of old ?? []) {
+    const { error } = await db.storage.from("photos").remove(c.photos);
+    if (!error) await db.from("day_closings").update({ photos: [], photos_deleted_at: new Date().toISOString() }).eq("id", c.id);
+  }
+
   // התאריך והשעה עכשיו בשעון ישראל
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
     timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
