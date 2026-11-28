@@ -1354,8 +1354,12 @@ async function exportHours(P, A, map, rows) {
 const UNITS = { kg: 'ק״ג', g: 'גרם', l: 'ליטר', size: 'מידה', variant: 'סוג/טעם', unit: 'יחידות' };
 const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
 const sizeKey = s => { const n = parseFloat(String(s).replace(',', '.')); if (!isNaN(n)) return n;
-  const i = SIZE_ORDER.indexOf(String(s).toUpperCase()); return i < 0 ? 1e6 : 1e5 + i; };
-const sortSizes = arr => [...arr].sort((a, b) => sizeKey(a) - sizeKey(b) || String(a).localeCompare(String(b)));
+  const i = SIZE_ORDER.indexOf(String(s).toUpperCase()); return i < 0 ? -1 : 1e5 + i; };
+// תמיד מהגדול לקטן: השקים הכבדים ראשונים
+const sortSizes = arr => [...arr].sort((a, b) => sizeKey(b) - sizeKey(a) || String(a).localeCompare(String(b)));
+const weightKg = (size, unit) => { const n = parseFloat(String(size ?? '').replace(',', '.')); if (isNaN(n)) return 0;
+  return unit === 'g' ? n / 1000 : unit === 'kg' || unit === 'l' ? n : 0; };
+const byHeavy = (a, b) => weightKg(b.size, b.unit) - weightKg(a.size, a.unit);
 const sizeLabel = (size, unit) => !size ? '' : unit === 'variant' ? String(size) : unit === 'size' ? String(size).toUpperCase() : unit === 'unit' ? `${size} יח׳` : `${size} ${UNITS[unit] || ''}`;
 let productsCache = null;
 async function products(force) {
@@ -1408,11 +1412,12 @@ async function productPicker(box) {
     sug.hidden = false; inp.setAttribute('aria-expanded', 'true');
   };
   const pick = name => { inp.value = name; size = null; closeSug(); paintSizes(); };
-  sug.onpointerdown = e => e.preventDefault();  // שהמקלדת לא תיסגר לפני הבחירה
+  sug.onpointerdown = sug.onmousedown = e => e.preventDefault();  // שהמקלדת לא תיסגר לפני הבחירה
   sug.onclick = e => { const b = e.target.closest('[data-name]'); if (b) pick(b.dataset.name); };
-  inp.oninput = () => { size = null; paintSizes(); paintSug(); };
-  inp.onfocus = paintSug;
-  inp.onblur = () => setTimeout(closeSug, 150);
+  let blurT;
+  inp.oninput = () => { clearTimeout(blurT); size = null; paintSizes(); paintSug(); };
+  inp.onfocus = () => { clearTimeout(blurT); paintSug(); };
+  inp.onblur = () => { blurT = setTimeout(closeSug, 150); };
   inp.onkeydown = e => {
     const opts = [...sug.querySelectorAll('[data-name]')];
     if (sug.hidden || !opts.length) return;
@@ -1425,6 +1430,7 @@ async function productPicker(box) {
   $('pp-sizes').oninput = e => { if (e.target.id === 'pp-other') { size = e.target.value.trim() || null; box.querySelectorAll('.sz.on').forEach(x => x.classList.remove('on')); } };
   box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { qty = Math.max(1, Math.min(999, qty + +b.dataset.q)); $('pp-qty').textContent = qty; });
   const paintCart = () => {
+    cart.sort(byHeavy);
     $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item" style="cursor:default"><span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
       <span class="chip ok">× ${c.qty}</span><button type="button" class="ghost danger" data-rm="${i}" aria-label="הסרה">✕</button></div>`).join('');
   };
@@ -1471,7 +1477,7 @@ async function productPicker(box) {
   return api;
 }
 
-// קיבוץ חוסרים: מוצר ← גודל (ממוין מקטן לגדול), עם סכום כמויות
+// קיבוץ חוסרים: מוצר ← גודל (מהגדול לקטן), עם סכום כמויות
 function groupShortages(rows, prods) {
   const groups = {};
   for (const r of rows) {
@@ -1482,8 +1488,9 @@ function groupShortages(rows, prods) {
     const l = g.lines[sk] ||= { size: r.size, legacy: !r.product_id ? r.quantity : null, qty: 0, ids: [], who: new Set() };
     l.qty += r.qty || 0; l.ids.push(r.id); l.who.add(r.created_by);
   }
-  return Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'he')).map(g => ({ ...g,
-    lines: Object.values(g.lines).sort((a, b) => sizeKey(a.size ?? '') - sizeKey(b.size ?? '')) }));
+  const heavy = g => Math.max(0, ...Object.values(g.lines).map(l => weightKg(l.size, g.unit)));
+  return Object.values(groups).sort((a, b) => heavy(b) - heavy(a) || a.name.localeCompare(b.name, 'he')).map(g => ({ ...g,
+    lines: Object.values(g.lines).sort((a, b) => sizeKey(b.size ?? '') - sizeKey(a.size ?? '')) }));
 }
 const lineText = (g, l) => [l.size ? sizeLabel(l.size, g.unit) : l.legacy, l.qty ? '× ' + l.qty : ''].filter(Boolean).join(' ') || '—';
 
@@ -1627,10 +1634,11 @@ async function goodsDialog(id, br, map, done) {
     sb.from('goods_request_items').select('*').eq('request_id', id)]);
   if (!r) return;
   const editable = r.status === 'open' || r.status === 'picking';
-  // קיבוץ לפי מוצר, גדלים מקטן לגדול – כך מלקטים מדף אחרי מדף
+  // קיבוץ לפי מוצר; השקים הכבדים ראשונים
   const groups = {};
   for (const i of items || []) (groups[i.name] ||= []).push(i);
-  const names_ = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'he'));
+  const heavy = n => Math.max(0, ...groups[n].map(i => weightKg(i.size, i.unit)));
+  const names_ = Object.keys(groups).sort((a, b) => heavy(b) - heavy(a) || a.localeCompare(b, 'he'));
   const lineHtml = i => `<div class="pickrow ${i.picked ? 'done' : ''} ${i.missing ? 'miss' : ''}" data-it="${i.id}">
     ${editable ? `<input type="checkbox" class="pk" id="pk-${i.id}" ${i.picked ? 'checked' : ''} aria-label="לוקט">` : `<span>${i.missing ? '✕' : i.picked ? '✓' : '·'}</span>`}
     <label for="pk-${i.id}" class="w">${esc(sizeLabel(i.size, i.unit) || '—')}</label>
@@ -1669,4 +1677,4 @@ async function goodsDialog(id, br, map, done) {
   btn('#ggot', async () => { const { error } = await sb.from('goods_requests').update({ status: 'received' }).eq('id', id); toast(error ? 'הפעולה נכשלה' : 'הקבלה אושרה ✓'); });
   btn('#gdel', async () => { await sb.from('goods_requests').delete().eq('id', id); toast('הרשימה נמחקה'); });
 }
-const sortBySize = arr => [...arr].sort((a, b) => sizeKey(a.size ?? '') - sizeKey(b.size ?? ''));
+const sortBySize = arr => [...arr].sort((a, b) => sizeKey(b.size ?? '') - sizeKey(a.size ?? ''));
