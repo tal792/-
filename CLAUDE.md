@@ -5,6 +5,10 @@
 - ענף פיתוח: `claude/pet-store-employee-management-1x4iu2`. פרסום לאוויר = push גם ל-`claude/delivery-route-by-address-lmt0pi` (ענף ברירת המחדל, ממנו GitHub Pages מפרסם).
 - לפני כל פרסום: `./staff/bump-version.sh` (האפליקציות המותקנות מתעדכנות לבד לפי `staff/version.txt`).
 
+## עיצוב
+כתום-לבן (מ-30.11), ניגודיות AA בכל צירוף: `--brand #C2410C` (טקסט לבן), `--brand-strong #9A3412` לטקסט על רקע בהיר, `--sun #FDBA74` לכפתור משני.
+גופן בסיס 17px, כפתורים/שדות לפחות 44–48px, בלי מצב כהה. אייקונים כתומים עם כף לבנה.
+
 ## מבנה
 - `staff/` – PWA בלי בנייה: `index.html`, `js/app.js` (כל המסכים), `style.css`, `sw.js` (מטמון + פוש), `config.js`.
   כתובת: https://tal792.github.io/-/staff/
