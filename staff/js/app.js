@@ -208,12 +208,22 @@ async function viewHome(view) {
     .order('created_at', { ascending: false }).limit(10);
   const feed = document.getElementById('feed');
   if (!feed) return;
+  feed.classList.remove('muted');
+  let lastDay = '';
   feed.innerHTML = data?.length
-    ? data.map(a => `<div class="row" style="justify-content:flex-start"><span class="chip brand">${fmtTime(a.created_at)}</span>
-        <span>${actorLine(a)}</span></div>`).join('')
-    : 'עדיין אין פעילות. התחילו בהוספת עובדים.';
+    ? data.map(a => { const d = dayHead(a.created_at), head = d !== lastDay ? `<div class="fday">${d}</div>` : ''; lastDay = d;
+        return `${head}<div class="fitem"><span class="ficon" aria-hidden="true">${actIcon(a.action)}</span>
+          <span class="ftext">${actorLine(a)}</span><time class="ftime">${hm(a.created_at)}</time></div>`; }).join('')
+    : '<p class="muted" style="margin:0">עדיין אין פעילות. התחילו בהוספת עובדים.</p>';
 }
-const actorLine = a => `${esc(a.actor?.full_name || '—')} ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name || a.details?.title ? ': ' + esc(a.details.full_name || a.details.title) : ''}${a.details?.minutes ? ` (${fmtDur(a.details.minutes)})` : ''}${a.details?.photo ? ' 📷' : ''}`;
+const dayHead = t => { const d = todayIL(new Date(t)), today = todayIL();
+  return d === today ? 'היום' : d === addDays(today, -1) ? 'אתמול' : dayLabel(d); };
+const ACT_ICONS = { 'shift.in': '🟢', 'shift.out': '👋', 'task.done': '✅', 'task.created': '📝', 'task.reopened': '↩️', 'products.synced': '🔄',
+  'goods.requested': '📋', 'goods.sent': '🚚', 'goods.received': '📦', 'schedule.published': '🗓️', 'day.closed': '🌙',
+  'swap.requested': '🔁', 'swap.approved': '🔁', 'swap.rejected': '🔁', 'employee.created': '👤', 'employee.updated': '👤',
+  'report.problem': '⚠️', 'report.shortage': '📦', 'report.damaged': '💔', 'report.received': '🚚', 'report.handled': '✔️' };
+const actIcon = k => ACT_ICONS[k] || '•';
+const actorLine = a => `<b>${esc(a.actor?.full_name || 'המערכת')}</b> ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name || a.details?.title ? ': ' + esc(a.details.full_name || a.details.title) : ''}${a.details?.minutes ? ` (${fmtDur(a.details.minutes)})` : ''}${a.details?.photo ? ' 📷' : ''}`;
 
 // ---------- ניהול עובדים (מנהל) ----------
 async function callAdmin(body) {

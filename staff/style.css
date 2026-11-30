@@ -257,3 +257,12 @@ label{font-size:.95rem;color:var(--ink)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 input[type=checkbox],input[type=radio]{accent-color:var(--brand);width:22px;height:22px;min-height:0}
 a{color:var(--brand-strong)}
+/* ----- פעילות אחרונה ----- */
+#feed{display:grid;gap:0}
+.fday{font-size:.85rem;font-weight:700;color:var(--muted);padding:10px 0 4px;border-bottom:1px solid var(--line)}
+.fday:first-child{padding-top:0}
+.fitem{display:grid;grid-template-columns:32px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.fitem:last-child{border-bottom:0}
+.ficon{width:32px;height:32px;border-radius:50%;background:var(--brand-soft);display:grid;place-items:center;font-size:1rem}
+.ftext{line-height:1.45;padding-top:4px;min-width:0;overflow-wrap:anywhere}
+.ftime{font-size:.85rem;color:var(--muted);padding-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
