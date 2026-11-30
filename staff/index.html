@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0E6B63">
+<meta name="theme-color" content="#C2410C">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,15 +13,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Assistant:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
-<script>
-// ערכת צבעים להדגמה: ?demo=orange מפעיל, ?demo=off מחזיר לרגיל (נשמר במכשיר)
-try {
-  const q = new URLSearchParams(location.search).get('demo');
-  if (q === 'off') localStorage.removeItem('theme-demo'); else if (q) localStorage.setItem('theme-demo', q);
-  const t = localStorage.getItem('theme-demo');
-  if (t === 'orange') { document.documentElement.dataset.theme = 'orange'; document.querySelector('meta[name=theme-color]').content = '#EA580C'; }
-} catch {}
-</script>
 </head>
 <body>
 <div id="app"><div class="splash">🐾</div></div>
