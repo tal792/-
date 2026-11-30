@@ -13,6 +13,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Assistant:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
+<script>
+// ערכת צבעים להדגמה: ?demo=orange מפעיל, ?demo=off מחזיר לרגיל (נשמר במכשיר)
+try {
+  const q = new URLSearchParams(location.search).get('demo');
+  if (q === 'off') localStorage.removeItem('theme-demo'); else if (q) localStorage.setItem('theme-demo', q);
+  const t = localStorage.getItem('theme-demo');
+  if (t === 'orange') { document.documentElement.dataset.theme = 'orange'; document.querySelector('meta[name=theme-color]').content = '#EA580C'; }
+} catch {}
+</script>
 </head>
 <body>
 <div id="app"><div class="splash">🐾</div></div>

@@ -234,3 +234,9 @@ a.chip{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px}
   .grid7.hist th,.grid7.hist td{padding:8px 3px}
   .grid7.hist th:first-child,.grid7.hist td:first-child{min-width:0}
 }
+/* ----- ערכת הדגמה: כתום-לבן (?demo=orange) ----- */
+:root[data-theme=orange]{
+  --bg:#FFF7F0; --surface:#FFFFFF; --ink:#2B1A0E; --muted:#8A6A55; --line:#F3DCCB;
+  --brand:#EA580C; --brand-ink:#FFFFFF; --brand-soft:#FFEDD5; --sun:#FB923C; --sun-ink:#FFFFFF; --sun-soft:#FFF1E6;
+  color-scheme:light
+}
