@@ -1821,6 +1821,34 @@ async function viewGoods(view) {
   view.querySelectorAll('[data-req]').forEach(b => b.onclick = () => goodsDialog(+b.dataset.req, br, map, () => viewGoods(view)));
 }
 
+// הדפסה / PDF של רשימת סחורה – הדפדפן מרנדר (עברית תקינה), "שמירה כ-PDF" בחלון ההדפסה
+async function printGoods(r, items, names_, groups, br, map) {
+  // רענון מצב הליקוט העדכני לפני הדפסה
+  const { data: fresh } = await sb.from('goods_request_items').select('*').eq('request_id', r.id);
+  if (fresh) { for (const k in groups) delete groups[k]; for (const i of fresh) (groups[i.name] ||= []).push(i); }
+  const names = names_.filter(n => groups[n]).concat(Object.keys(groups).filter(n => !names_.includes(n)));
+  const bname = br.find(b => b.id === r.branch_id)?.name || 'סניף';
+  const done_ = r.status === 'sent' || r.status === 'received';
+  const all = Object.values(groups).flat();
+  const kg = all.reduce((s, i) => s + weightKg(i.size, i.unit) * (i.qty || 0), 0);
+  const rows = names.map(n => sortBySize(groups[n]).map((i, k) => `<tr>
+    <td>${k ? '' : esc(n)}</td><td dir="auto">${esc(sizeLabel(i.size, i.unit) || '—')}</td><td class="num">${i.qty}</td>
+    <td class="num">${done_ ? (i.missing ? 'חסר' : (i.picked_qty ?? i.qty)) : ''}</td>${done_ ? '' : '<td class="chk"></td>'}</tr>`).join('')).join('');
+  document.getElementById('printarea')?.remove();
+  const el = document.createElement('div'); el.id = 'printarea'; el.dir = 'rtl';
+  el.innerHTML = `<h1>רשימת סחורה – ${esc(bname)}</h1>
+    <p>הוזמן ע״י ${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · ${GS[r.status][1]}${r.sent_at ? ' · נשלח ' + fmtTime(r.sent_at) : ''}</p>
+    ${r.note ? `<p>💬 ${esc(r.note)}</p>` : ''}
+    <table><thead><tr><th>מוצר</th><th>גודל</th><th>כמות</th><th>${done_ ? 'נשלח' : 'לוקט'}</th>${done_ ? '' : '<th>V</th>'}</tr></thead><tbody>${rows}</tbody></table>
+    <p class="sum">${all.length} שורות · ${all.reduce((s, i) => s + (i.qty || 0), 0)} יחידות${kg ? ` · כ-${Math.round(kg)} ק״ג` : ''}</p>
+    <div class="sign"><span>ליקט: __________</span><span>קיבל בסניף: __________</span><span>תאריך: __________</span></div>`;
+  document.body.append(el);
+  document.body.classList.add('printing');
+  const clean = () => { el.remove(); document.body.classList.remove('printing'); window.removeEventListener('afterprint', clean); };
+  window.addEventListener('afterprint', clean);
+  setTimeout(() => window.print(), 50);
+}
+
 async function goodsDialog(id, br, map, done) {
   const [{ data: r }, { data: items }] = await Promise.all([
     sb.from('goods_requests').select('*').eq('id', id).single(),
@@ -1844,6 +1872,7 @@ async function goodsDialog(id, br, map, done) {
     <p class="muted" style="margin:0">${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · <span class="chip ${GS[r.status][0]}">${GS[r.status][1]}</span></p>
     ${r.note ? `<p style="margin:0">💬 ${esc(r.note)}</p>` : ''}
     <div class="picklist">${names_.map(n => `<div class="pgroup"><b>${esc(n)}</b>${sortBySize(groups[n]).map(lineHtml).join('')}</div>`).join('')}</div>
+    <button type="button" class="btn ghost block" id="gprint">🖨️ הדפסה / שמירה כ-PDF</button>
     ${editable ? '<button class="btn sun block" id="gsent">🚚 סיום ליקוט – נשלח לסניף</button>' : ''}
     ${r.status === 'sent' ? '<button class="btn block" id="ggot">✓ הסחורה התקבלה בסניף</button>' : ''}
     ${r.status === 'sent' ? `<p class="muted" style="margin:0">נשלח ע״י ${esc(nameOf(map, r.sent_by))} · ${fmtTime(r.sent_at)}</p>` : ''}
@@ -1851,6 +1880,7 @@ async function goodsDialog(id, br, map, done) {
     ${r.status === 'open' && (r.created_by === me.id || me.role === 'manager') ? '<button class="ghost danger" id="gdel">מחיקת הרשימה</button>' : ''}
   </div>`);
   d.addEventListener('close', done);
+  d.querySelector('#gprint').onclick = () => printGoods(r, items || [], names_, groups, br, map);
   const touch = () => r.status === 'open' && sb.from('goods_requests').update({ status: 'picking' }).eq('id', id).then(() => { r.status = 'picking'; });
   d.querySelectorAll('.pickrow').forEach(row => {
     const iid = +row.dataset.it, pk = row.querySelector('.pk'), pq = row.querySelector('.pq'), pm = row.querySelector('.pm');

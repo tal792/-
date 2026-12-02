@@ -266,3 +266,22 @@ a{color:var(--brand-strong)}
 .ficon{width:32px;height:32px;border-radius:50%;background:var(--brand-soft);display:grid;place-items:center;font-size:1rem}
 .ftext{line-height:1.45;padding-top:4px;min-width:0;overflow-wrap:anywhere}
 .ftime{font-size:.85rem;color:var(--muted);padding-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* הדפסת רשימת סחורה */
+#printarea{display:none}
+@media print{
+  @page{size:A4;margin:14mm}
+  body.printing > :not(#printarea), body.printing dialog{display:none!important}
+  body.printing{background:#fff!important;padding:0!important}
+  body.printing::before{display:none!important}
+  #printarea{display:block;color:#000;font-size:12pt;font-family:Arial,"Noto Sans Hebrew",sans-serif}
+  #printarea h1{font-size:18pt;margin:0 0 4px}
+  #printarea p{margin:2px 0}
+  #printarea table{width:100%;border-collapse:collapse;margin-top:10px}
+  #printarea th,#printarea td{border:1px solid #555;border-radius:0!important;box-shadow:none!important;background:none;padding:5px 7px;text-align:right;vertical-align:top}
+  #printarea th{background:#eee}
+  #printarea tr{break-inside:avoid}
+  #printarea .num,#printarea .chk{text-align:center;width:12%}
+  #printarea .sum{margin-top:8px;font-weight:700}
+  #printarea .sign{display:flex;justify-content:space-between;margin-top:28px}
+}
