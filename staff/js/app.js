@@ -1334,7 +1334,7 @@ async function viewReports(view) {
   const [map, { data: tasks }, { data: att }, { data: reps }] = await Promise.all([
     names(),
     sb.from('tasks').select('id, title, task_date, status, due_at, done_at, done_by, assignee_id').gte('task_date', P.from).lte('task_date', P.to),
-    sb.from('attendance').select('user_id, clock_in, clock_out').gte('clock_in', fromTs).lt('clock_in', toTs),
+    sb.from('attendance').select('user_id, clock_in, clock_out, branch_id').gte('clock_in', fromTs).lt('clock_in', toTs),
     sb.from('reports').select('kind, created_by, status').gte('created_at', fromTs).lt('created_at', toTs),
   ]);
   if (currentRoute() !== 'reports') return;
@@ -1358,6 +1358,7 @@ async function viewReports(view) {
     <div class="seg" role="tablist"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
     <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
     <button class="btn sun" id="csv">⬇️ ייצוא שעות לאקסל</button>
+    <button class="btn ghost" id="attprint">🖨️ דף נוכחות להדפסה / PDF</button>
   </section>
   <section class="kpis kpis4">
     <div class="kpi"><b>${pct}%</b><span>ביצוע משימות (${done.length}/${T.length})</span></div>
@@ -1388,6 +1389,7 @@ async function viewReports(view) {
   view.querySelector('#rprev').onclick = () => step(-1);
   view.querySelector('#rnext').onclick = () => step(1);
   view.querySelector('#csv').onclick = () => exportHours(P, A, map, rows);
+  view.querySelector('#attprint').onclick = () => attendancePick(P, A, map, rows);
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => historyDialog(map[b.dataset.hist]));
 }
 
@@ -1439,6 +1441,46 @@ async function historyDialog(p) {
       <td><span class="hbar"><i style="width:${x.done / maxT * 100}%"></i></span>${x.done}</td>
       <td class="${x.late ? 't-bad' : ''}">${x.late}</td><td>${x.reps}</td></tr>`).join('')}</tbody></table></div>`;
   card.querySelector('[data-close]').onclick = () => d.close();
+}
+
+// ---------- דף נוכחות להדפסה (עמוד לכל עובד) ----------
+function attendancePick(P, A, map, rows) {
+  const ppl = rows.filter(r => r.shifts).map(r => r.p);
+  if (!ppl.length) return toast('אין משמרות בתקופה הזו');
+  const d = openDialog(`<div class="card"><div class="row"><h2>🖨️ דף נוכחות</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <p class="muted" style="margin:0">${P.label} · עמוד לכל עובד</p>
+    <button type="button" class="btn sun block" data-ap="all">כל העובדים (${ppl.length})</button>
+    ${ppl.map(p => `<button type="button" class="btn ghost block" data-ap="${p.id}">${esc(p.full_name)}</button>`).join('')}</div>`);
+  d.querySelectorAll('[data-ap]').forEach(b => b.onclick = async () => {
+    const who = b.dataset.ap === 'all' ? ppl : ppl.filter(p => p.id === b.dataset.ap);
+    d.close(); printAttendance(P, A, who, await branches());
+  });
+}
+function printAttendance(P, A, ppl, br) {
+  const days = []; for (let x = P.from; x <= P.to; x = addDays(x, 1)) days.push(x);
+  const dlabel = x => `${+x.slice(8)}.${+x.slice(5, 7)}`;
+  const hrs = a => a.clock_out ? (new Date(a.clock_out) - new Date(a.clock_in)) / 3600e3 : 0;
+  const page = p => {
+    const mine = A.filter(a => a.user_id === p.id).sort((a, b) => a.clock_in.localeCompare(b.clock_in));
+    const cnt = {}; mine.forEach(a => cnt[a.branch_id] = (cnt[a.branch_id] || 0) + 1);
+    const bnames = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).map(id => br.find(b => b.id === +id)?.name).filter(Boolean);
+    const total = mine.reduce((t, a) => t + hrs(a), 0);
+    const body = days.map(x => {
+      const s = mine.filter(a => todayIL(new Date(a.clock_in)) === x), t = s.reduce((n, a) => n + hrs(a), 0);
+      const io = i => s[i] ? `<td>${hm(s[i].clock_in)}</td><td>${s[i].clock_out ? hm(s[i].clock_out) : '—'}</td>` : '<td></td><td></td>';
+      const extra = s.slice(2).map(a => a.clock_out ? `משמרת נוספת ${hm(a.clock_in)}–${hm(a.clock_out)}` : `כניסה ${hm(a.clock_in)}`).join(', ');
+      const note = [extra, s.some(a => !a.clock_out) ? 'לא נרשמה יציאה' : ''].filter(Boolean).join(' · ');
+      return `<tr class="${s.length ? '' : 'off'}"><td>${dlabel(x)}</td><td>${WEEKDAYS[dowOf(x)]}</td>${io(0)}${io(1)}<td class="num">${t ? t.toFixed(2) : ''}</td><td>${esc(note)}</td></tr>`;
+    }).join('');
+    return `<section class="sheet"><h1>דוח נוכחות – ${P.label}</h1>
+      <div class="fields"><span>חברה: <b>פידבק – ממלכת החיות</b></span><span>סניף: <b>${esc(bnames.join(', ') || '—')}</b></span>
+        <span>שם עובד: <b>${esc(p.full_name)}</b></span><span>ת.ז.: ________________</span></div>
+      <table class="att"><thead><tr><th>תאריך</th><th>יום</th><th>כניסה</th><th>יציאה</th><th>כניסה</th><th>יציאה</th><th>סה״כ שעות</th><th>הערה</th></tr></thead>
+      <tbody>${body}</tbody><tfoot><tr><td colspan="6">סה״כ: ${mine.length} משמרות</td><td class="num">${total.toFixed(2)}</td><td></td></tr></tfoot></table>
+      <div class="sign"><span>חתימת העובד: __________</span><span>תאריך הגשה: __________</span></div>
+      <div class="sign"><span>אישור מנהל: __________</span><span>תאריך אישור: __________</span></div></section>`;
+  };
+  printHtml(ppl.map(page).join(''));
 }
 
 // ---------- ייצוא שעות לאקסל (CSV עם עברית) ----------
@@ -1834,14 +1876,16 @@ async function printGoods(r, items, names_, groups, br, map) {
   const rows = names.map(n => sortBySize(groups[n]).map((i, k) => `<tr>
     <td>${k ? '' : esc(n)}</td><td dir="auto">${esc(sizeLabel(i.size, i.unit) || '—')}</td><td class="num">${i.qty}</td>
     <td class="num">${done_ ? (i.missing ? 'חסר' : (i.picked_qty ?? i.qty)) : ''}</td>${done_ ? '' : '<td class="chk"></td>'}</tr>`).join('')).join('');
-  document.getElementById('printarea')?.remove();
-  const el = document.createElement('div'); el.id = 'printarea'; el.dir = 'rtl';
-  el.innerHTML = `<h1>רשימת סחורה – ${esc(bname)}</h1>
+  printHtml(`<h1>רשימת סחורה – ${esc(bname)}</h1>
     <p>הוזמן ע״י ${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · ${GS[r.status][1]}${r.sent_at ? ' · נשלח ' + fmtTime(r.sent_at) : ''}</p>
     ${r.note ? `<p>💬 ${esc(r.note)}</p>` : ''}
     <table><thead><tr><th>מוצר</th><th>גודל</th><th>כמות</th><th>${done_ ? 'נשלח' : 'לוקט'}</th>${done_ ? '' : '<th>V</th>'}</tr></thead><tbody>${rows}</tbody></table>
     <p class="sum">${all.length} שורות · ${all.reduce((s, i) => s + (i.qty || 0), 0)} יחידות${kg ? ` · כ-${Math.round(kg)} ק״ג` : ''}</p>
-    <div class="sign"><span>ליקט: __________</span><span>קיבל בסניף: __________</span><span>תאריך: __________</span></div>`;
+    <div class="sign"><span>ליקט: __________</span><span>קיבל בסניף: __________</span><span>תאריך: __________</span></div>`);
+}
+function printHtml(html) {
+  document.getElementById('printarea')?.remove();
+  const el = document.createElement('div'); el.id = 'printarea'; el.dir = 'rtl'; el.innerHTML = html;
   document.body.append(el);
   document.body.classList.add('printing');
   const clean = () => { el.remove(); document.body.classList.remove('printing'); window.removeEventListener('afterprint', clean); };

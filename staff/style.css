@@ -285,3 +285,13 @@ a{color:var(--brand-strong)}
   #printarea .sum{margin-top:8px;font-weight:700}
   #printarea .sign{display:flex;justify-content:space-between;margin-top:28px}
 }
+@media print{
+  #printarea .sheet{break-after:page}
+  #printarea .sheet:last-child{break-after:auto}
+  #printarea .fields{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;margin:8px 0}
+  #printarea table.att{font-size:10pt;margin-top:6px}
+  #printarea table.att td,#printarea table.att th{padding:3px 5px;height:6.2mm}
+  #printarea table.att tr.off td{color:#888}
+  #printarea table.att tfoot td{font-weight:700;background:#eee}
+  #printarea .sign{margin-top:18px}
+}
