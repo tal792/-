@@ -15,7 +15,7 @@
 
 ### 1. יצירת פרויקט Supabase
 1. נרשמים ב-https://supabase.com ולוחצים **New project**. האזור המומלץ: Frankfurt (eu-central-1).
-2. **SQL Editor → New query**: מדביקים את התוכן של `supabase/migrations/001_base.sql` ולוחצים **Run**. אחר כך עושים אותו דבר עם שאר הקבצים בתיקייה, לפי הסדר (002 עד 013).
+2. **SQL Editor → New query**: מדביקים את התוכן של `supabase/migrations/001_base.sql` ולוחצים **Run**. אחר כך עושים אותו דבר עם שאר הקבצים בתיקייה, לפי הסדר (002 עד 016).
    - סוגי המשמרות (יום מלא 09:00–19:00, בוקר, ערב) נמצאים בטבלה `shift_types`, ואפשר לערוך אותם ב-**Table Editor**.
 
 ### 2. חסימת הרשמה ציבורית

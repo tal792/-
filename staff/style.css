@@ -1,13 +1,12 @@
 :root{
-  --bg:#EEF4F2; --surface:#FFFFFF; --ink:#16302E; --muted:#5E7673; --line:#D7E3E0;
-  --brand:#0E6B63; --brand-ink:#FFFFFF; --brand-soft:#D6EBE7; --sun:#F4B400; --sun-ink:#2A2200; --sun-soft:#FFF1C7;
-  --ok:#2E9E5B; --warn:#E08A00; --bad:#D2453B;
+  /* כתום-לבן, ניגודיות AA לפחות בכל צירוף טקסט/רקע */
+  --bg:#FFF8F2; --surface:#FFFFFF; --ink:#1F150E; --muted:#6B5444; --line:#EAD7C8; --field:#A0806A;
+  --brand:#C2410C; --brand-strong:#9A3412; --brand-ink:#FFFFFF; --brand-soft:#FFEDD5;
+  --sun:#FDBA74; --sun-ink:#431407; --sun-soft:#FFF1E6;
+  --ok:#15803D; --warn:#B45309; --bad:#B91C1C;
   --display:"Rubik",system-ui,sans-serif; --body:"Assistant",system-ui,sans-serif;
-  --r:16px; --nav-h:64px;
+  --r:16px; --nav-h:70px; color-scheme:light;
 }
-@media (prefers-color-scheme:dark){:root{
-  --bg:#0C1716; --surface:#152423; --ink:#E4F0EE; --muted:#93AAA6; --line:#24403C;
-  --brand:#2F9F93; --brand-soft:#1C3936; --sun:#FFC93C; --sun-soft:#3A3115; color-scheme:dark }}
 
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
@@ -78,7 +77,7 @@ input[dir=ltr]{text-align:left}
 
 /* ----- dialog ----- */
 dialog{border:0;border-radius:20px;padding:0;width:min(520px,calc(100% - 32px));background:var(--surface);color:var(--ink)}
-dialog::backdrop{background:rgba(10,30,28,.5)}
+dialog::backdrop{background:rgba(31,21,14,.55)}
 dialog .card{border:0}
 
 #toast{position:fixed;inset-inline:16px;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 14px);margin:0 auto;max-width:420px;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;text-align:center;font-weight:600;z-index:20}
@@ -113,7 +112,7 @@ input[type=file]::file-selector-button{border:0;border-radius:10px;background:va
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .clock h2{font-size:1.05rem}
 .nav a{position:relative}
-.badge{position:absolute;top:2px;inset-inline-start:calc(50% + 6px);background:var(--bad);color:#fff;border-radius:999px;font-size:.68rem;min-width:18px;height:18px;display:grid;place-items:center;padding:0 5px}
+.badge{position:absolute;top:2px;inset-inline-start:calc(50% + 6px);background:var(--bad);color:#fff;border-radius:999px;font-size:.75rem;min-width:20px;height:20px;display:grid;place-items:center;padding:0 5px}
 .item.msg.new{background:var(--sun-soft);border-radius:12px;padding-inline:10px}
 
 /* ----- שלב 4: סידור ----- */
@@ -145,7 +144,7 @@ details.card summary{cursor:pointer;list-style-position:inside}
 /* ----- שלב 5: דוחות ----- */
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border-radius:12px;padding:4px;gap:4px}
 .seg button{border:0;background:none;border-radius:9px;padding:9px;font-weight:700;cursor:pointer;color:var(--muted)}
-.seg button.on{background:var(--surface);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.seg button.on{background:var(--surface);color:var(--brand-strong);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .kpis4{grid-template-columns:repeat(2,1fr)}
 @media (min-width:700px){.kpis4{grid-template-columns:repeat(4,1fr)}}
 .bars{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:3px;align-items:end;height:150px}
@@ -167,10 +166,25 @@ details.card summary{cursor:pointer;list-style-position:inside}
 @media (max-width:420px){.strow{grid-template-columns:1fr 1fr;}.strow input:first-child{grid-column:1/-1}}
 /* ----- מוצרים וגדלים ----- */
 .picker{display:grid;gap:12px}
+.ac{position:relative}
+.ac-list{position:absolute;inset-inline:0;top:100%;margin-top:4px;z-index:20;background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 8px 24px rgba(0,0,0,.25);max-height:min(320px,45vh);overflow-y:auto;overscroll-behavior:contain}
+.ac-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);
+  border-radius:0;padding:12px 14px;font-weight:600;cursor:pointer}
+.ac-list button:last-child{border-bottom:0}
+.ac-list button small{color:var(--muted);font-weight:400;white-space:nowrap}
+.ac-list button.on,.ac-list button:active{background:var(--brand-soft)}
+.ac-none{padding:12px 14px;color:var(--muted);font-size:.9rem}
 .sizes{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .sz{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 12px;font-weight:700;font-size:.9rem;cursor:pointer;font-variant-numeric:tabular-nums}
 .sz.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 .sz-other{width:110px;padding:8px 10px;border-style:dashed}
+.szn{display:inline-block;margin-inline-start:4px;padding:0 6px;border-radius:8px;background:var(--sun);color:var(--sun-ink);font-size:.8rem}
+.pp-line{cursor:default;align-items:center}
+.stepper.sm{gap:6px}.stepper.sm button{width:34px;height:34px;font-size:1.1rem}.stepper.sm b{font-size:1.05rem;min-width:22px}
+.pp-total{margin:0;padding:10px 12px;border-radius:12px;background:var(--brand-soft);color:var(--ink);text-align:center}
+.draftnote{margin:0;padding:6px 10px;border-radius:10px;background:var(--sun-soft);font-size:.9rem;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.draftnote .ghost{padding:4px 10px}
 .unitrow{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:3px;margin-top:4px}
 .unit{flex:1;border:0;background:none;text-align:center;font-size:.8rem;padding:7px 2px;border-radius:8px;color:var(--muted);font-weight:700;cursor:pointer}
 .unit.on{background:var(--surface);color:var(--brand)}
@@ -193,6 +207,94 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .pickrow .pq{padding:6px;text-align:center}
 .pickrow.done .w{text-decoration:line-through;color:var(--ok)}
 .pickrow.miss .w{color:var(--bad)}
+.shortbox{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--sun-soft);border:1px solid var(--sun)}
+.shortbox ul{margin:0;padding-inline-start:20px}
+.closing{display:grid;gap:12px}
+.shots{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.shot{position:relative;width:84px;height:84px;border-radius:12px;overflow:hidden;flex:none;display:block}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot button{position:absolute;top:4px;inset-inline-end:4px;width:26px;height:26px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:.8rem;cursor:pointer}
+.shot.add{border:2px dashed var(--brand);background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;align-content:center;font-size:1.6rem;cursor:pointer;line-height:1.1}
+.shot.add span{font-size:.8rem;font-weight:700}
+.shotn{font-weight:700;color:var(--muted)}.shotn.ok{color:var(--ok)}
+.shots.view .shot{width:72px;height:72px}
+.closingrow{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}.closingrow:last-child{border-bottom:0}
+.invite{margin:0;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap;font-family:var(--body);font-size:.95rem;user-select:all}
+/* ----- תיקוני מובייל ----- */
+/* באייפון (אפליקציה מותקנת): פס קבוע מאחורי השעון/סוללה, כדי שהתוכן לא יגלול מתחתיו */
+body::before{content:'';position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--brand);z-index:40;pointer-events:none}
+.splash,.login{min-height:100dvh}
+dialog{max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px));overflow:auto;overscroll-behavior:contain}
+/* כפתורים קטנים מדי ללחיצה באצבע */
+.linkbtn{padding:8px 2px;min-height:36px}
+a.chip{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px}
+@media (max-width:420px){
+  .hbar{width:32px;margin-inline-end:4px}
+  .grid7.hist th,.grid7.hist td{padding:8px 3px}
+  .grid7.hist th:first-child,.grid7.hist td:first-child{min-width:0}
+}
+
+/* ----- נגישות ונוחות ויזואלית ----- */
+body{font-size:17px;line-height:1.55}
+:focus-visible{outline:3px solid var(--brand-strong);outline-offset:2px}
+.btn{min-height:48px}
+.ghost{min-height:44px;border-color:var(--field)}
+.top .ghost{border-color:rgba(255,255,255,.7)}
+input,select,textarea{min-height:48px;border-color:var(--field)}
+textarea{min-height:88px}
+input::placeholder,textarea::placeholder{color:#8C7362;opacity:1}
+label{font-size:.95rem;color:var(--ink)}
+.chip{font-size:.85rem;padding:4px 10px}
+.chip.brand{color:var(--brand-strong)}
+.item .who span{font-size:.92rem}
+.nav a{font-size:.8rem;color:var(--muted);position:relative}
+.nav a.on{color:var(--brand-strong);background:var(--brand-soft)}
+.nav a.on::before{content:'';position:absolute;top:-6px;inset-inline:28%;height:3px;border-radius:3px;background:var(--brand)}
+.card{border-color:var(--line);box-shadow:0 1px 2px rgba(67,20,7,.06)}
+.card h2{font-size:1.15rem}
+.avatar{color:var(--brand-strong)}
+.err{font-size:.95rem}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+input[type=checkbox],input[type=radio]{accent-color:var(--brand);width:22px;height:22px;min-height:0}
+a{color:var(--brand-strong)}
+/* ----- פעילות אחרונה ----- */
+#feed{display:grid;gap:0}
+.fday{font-size:.85rem;font-weight:700;color:var(--muted);padding:10px 0 4px;border-bottom:1px solid var(--line)}
+.fday:first-child{padding-top:0}
+.fitem{display:grid;grid-template-columns:32px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.fitem:last-child{border-bottom:0}
+.ficon{width:32px;height:32px;border-radius:50%;background:var(--brand-soft);display:grid;place-items:center;font-size:1rem}
+.ftext{line-height:1.45;padding-top:4px;min-width:0;overflow-wrap:anywhere}
+.ftime{font-size:.85rem;color:var(--muted);padding-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* הדפסת רשימת סחורה */
+#printarea{display:none}
+@media print{
+  @page{size:A4;margin:14mm}
+  body.printing > :not(#printarea), body.printing dialog{display:none!important}
+  body.printing{background:#fff!important;padding:0!important}
+  body.printing::before{display:none!important}
+  #printarea{display:block;color:#000;font-size:12pt;font-family:Arial,"Noto Sans Hebrew",sans-serif}
+  #printarea h1{font-size:18pt;margin:0 0 4px}
+  #printarea p{margin:2px 0}
+  #printarea table{width:100%;border-collapse:collapse;margin-top:10px}
+  #printarea th,#printarea td{border:1px solid #555;border-radius:0!important;box-shadow:none!important;background:none;padding:5px 7px;text-align:right;vertical-align:top}
+  #printarea th{background:#eee}
+  #printarea tr{break-inside:avoid}
+  #printarea .num,#printarea .chk{text-align:center;width:12%}
+  #printarea .sum{margin-top:8px;font-weight:700}
+  #printarea .sign{display:flex;justify-content:space-between;margin-top:28px}
+}
+@media print{
+  #printarea .sheet{break-after:page}
+  #printarea .sheet:last-child{break-after:auto}
+  #printarea .fields{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;margin:8px 0}
+  #printarea table.att{font-size:10pt;margin-top:6px}
+  #printarea table.att td,#printarea table.att th{padding:3px 5px;height:6.2mm}
+  #printarea table.att tr.off td{color:#888}
+  #printarea table.att tfoot td{font-weight:700;background:#eee}
+  #printarea .sign{margin-top:18px}
+}
 /* ----- ספקים ----- */
 .supblock{display:grid;gap:4px;padding:10px 0;border-top:2px solid var(--line)}
 .suprow{display:grid;grid-template-columns:1.4fr 1fr auto;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}

@@ -149,9 +149,13 @@ function renderShell() {
 }
 
 function renderView() {
-  const route = currentRoute();
-  const view = document.getElementById('view');
+  // כל מסך מקבל מכל חדש: טעינה איטית של מסך קודם כותבת למכל מנותק ולא "דולפת" למסך הנוכחי
+  const old = document.getElementById('view'), view = old.cloneNode(false);
+  old.replaceWith(view);
   clearInterval(clockTimer);
+  Promise.resolve(routeTo(currentRoute(), view)).catch(e => { if (document.body.contains(view)) console.error(e); });
+}
+function routeTo(route, view) {
   if (route === 'home') return viewHome(view);
   if (route === 'employees') return viewEmployees(view);
   if (route === 'tasks') return me.role === 'manager' ? viewManagerTasks(view) : viewMyTasks(view);
@@ -183,7 +187,7 @@ const ACTIONS = {
   'shift.in': 'נכנס/ה למשמרת', 'shift.out': 'יצא/ה ממשמרת',
   'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
   'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
-  'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף',
+  'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף', 'day.closed': 'סגר/ה את הסניף',
 };
 
 async function viewHome(view) {
@@ -204,12 +208,22 @@ async function viewHome(view) {
     .order('created_at', { ascending: false }).limit(10);
   const feed = document.getElementById('feed');
   if (!feed) return;
+  feed.classList.remove('muted');
+  let lastDay = '';
   feed.innerHTML = data?.length
-    ? data.map(a => `<div class="row" style="justify-content:flex-start"><span class="chip brand">${fmtTime(a.created_at)}</span>
-        <span>${actorLine(a)}</span></div>`).join('')
-    : 'עדיין אין פעילות. התחילו בהוספת עובדים.';
+    ? data.map(a => { const d = dayHead(a.created_at), head = d !== lastDay ? `<div class="fday">${d}</div>` : ''; lastDay = d;
+        return `${head}<div class="fitem"><span class="ficon" aria-hidden="true">${actIcon(a.action)}</span>
+          <span class="ftext">${actorLine(a)}</span><time class="ftime">${hm(a.created_at)}</time></div>`; }).join('')
+    : '<p class="muted" style="margin:0">עדיין אין פעילות. התחילו בהוספת עובדים.</p>';
 }
-const actorLine = a => `${esc(a.actor?.full_name || '—')} ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name || a.details?.title ? ': ' + esc(a.details.full_name || a.details.title) : ''}${a.details?.minutes ? ` (${fmtDur(a.details.minutes)})` : ''}${a.details?.photo ? ' 📷' : ''}`;
+const dayHead = t => { const d = todayIL(new Date(t)), today = todayIL();
+  return d === today ? 'היום' : d === addDays(today, -1) ? 'אתמול' : dayLabel(d); };
+const ACT_ICONS = { 'shift.in': '🟢', 'shift.out': '👋', 'task.done': '✅', 'task.created': '📝', 'task.reopened': '↩️', 'products.synced': '🔄',
+  'goods.requested': '📋', 'goods.sent': '🚚', 'goods.received': '📦', 'schedule.published': '🗓️', 'day.closed': '🌙',
+  'swap.requested': '🔁', 'swap.approved': '🔁', 'swap.rejected': '🔁', 'employee.created': '👤', 'employee.updated': '👤',
+  'report.problem': '⚠️', 'report.shortage': '📦', 'report.damaged': '💔', 'report.received': '🚚', 'report.handled': '✔️' };
+const actIcon = k => ACT_ICONS[k] || '•';
+const actorLine = a => `<b>${esc(a.actor?.full_name || 'המערכת')}</b> ${ACTIONS[a.action] || esc(a.action)}${a.details?.full_name || a.details?.title ? ': ' + esc(a.details.full_name || a.details.title) : ''}${a.details?.minutes ? ` (${fmtDur(a.details.minutes)})` : ''}${a.details?.photo ? ' 📷' : ''}`;
 
 // ---------- ניהול עובדים (מנהל) ----------
 async function callAdmin(body) {
@@ -281,13 +295,29 @@ function employeeDialog(p, done) {
         loginNotice = 'הסיסמה הוחלפה. התחברו עם הסיסמה החדשה.';
         return sb.auth.signOut();
       }
-      toast(isNew ? `${body.full_name} נוסף/ה. שם משתמש: ${body.username}` : 'הפרטים נשמרו');
+      if (isNew) inviteDialog(body); else toast('הפרטים נשמרו');
       done();
     } catch (err) {
       d.querySelector('#eerr').textContent = err.message;
       btn.disabled = false;
     }
   };
+}
+
+// אחרי יצירת עובד: הודעת הצטרפות מוכנה לוואטסאפ (קישור להדרכה + פרטי כניסה)
+function inviteDialog(u) {
+  const link = new URL('join.html', location.href.split('#')[0]).href;
+  const text = `היי ${u.full_name.split(' ')[0]} 🐾\nברוכים הבאים לצוות ממלכת החיות!\n\nהאפליקציה של הצוות: ${link}\n(שם יש הסבר קצר איך מתקינים)\n\nשם משתמש: ${u.username}\nסיסמה: ${u.password}`;
+  const phone = (u.phone || '').replace(/\D/g, '').replace(/^0/, '972');
+  const d = openDialog(`<div class="card" style="display:grid;gap:12px">
+    <h2>✓ ${esc(u.full_name)} נוסף/ה</h2>
+    <p class="muted" style="margin:0">שלחו לעובד/ת את ההודעה הזו – יש בה קישור להדרכת ההתקנה ואת פרטי הכניסה:</p>
+    <pre class="invite">${esc(text)}</pre>
+    <a class="btn sun block" style="text-align:center;text-decoration:none" target="_blank" rel="noopener"
+      href="https://wa.me/${phone}?text=${encodeURIComponent(text)}">📤 שליחה בוואטסאפ${phone ? '' : ' (בחירת איש קשר)'}</a>
+    <button type="button" class="btn block" id="icopy">העתקת ההודעה</button>
+    <button type="button" class="ghost" data-close>סגירה</button></div>`);
+  d.querySelector('#icopy').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('ההודעה הועתקה'); } catch { toast('ההעתקה נכשלה – סמנו והעתיקו ידנית'); } };
 }
 
 // ================= שלב 2: משימות, דיווחים ותמונות =================
@@ -323,9 +353,9 @@ async function compressImage(file) {
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', 0.72));
 }
-async function uploadPhoto(file) {
+async function uploadPhoto(file, sub = '') {
   const blob = await compressImage(file);
-  const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const path = `${me.id}/${sub ? sub + '/' : ''}${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
   const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
   if (error) throw new Error('העלאת התמונה נכשלה. נסו שוב.');
   return path;
@@ -607,7 +637,7 @@ async function viewReport(view) {
     </form>
     <section class="card"><h2>הדיווחים האחרונים שלי</h2><div class="list" id="myreps"><p class="muted">טוען…</p></div></section>`;
   bindPreview(view, 'rphoto');
-  const picker = await productPicker(document.getElementById('shortbox'));
+  const picker = await productPicker(document.getElementById('shortbox'), 'report');
   const syncKind = () => {
     const short = view.querySelector('input[name=rk]:checked').value === 'shortage';
     document.getElementById('shortbox').hidden = !short; document.getElementById('genbox').hidden = short;
@@ -626,7 +656,7 @@ async function viewReport(view) {
         const photo_path = file ? await uploadPhoto(file) : null;
         const { error } = await sb.from('reports').insert(rows.map((r, i) => ({ ...r, details: q('rdet').value.trim() || null, photo_path: i ? null : photo_path, created_by: me.id })));
         if (error) throw new Error('השליחה נכשלה. נסו שוב.');
-        toast('החוסרים נשלחו למנהל'); return viewReport(view);
+        picker.clearDraft(); toast('החוסרים נשלחו למנהל'); return viewReport(view);
       }
       const photo_path = file ? await uploadPhoto(file) : null;
       const { error } = await sb.from('reports').insert({
@@ -674,6 +704,10 @@ async function renderClock(box) {
         if (where.far && me.role !== 'manager') { e.target.disabled = false;
           return toast(`כניסה למשמרת אפשרית רק מתוך החנות. את/ה במרחק ${where.far.dist} מ׳ מסניף ${where.far.name}.`); }
         pos = where.pos;
+      } else if (open.branch_id) {  // האחרון שיוצא מהסניף – סגירת יום עם תמונות
+        await branches();
+        const { data: others, error: oe } = await sb.rpc('others_on_shift', { p_branch: open.branch_id });
+        if (!oe && others === 0 && !(await closingDialog(open.branch_id))) { e.target.disabled = false; return; }
       }
       const { error } = open
         ? await sb.from('attendance').update({ clock_out: new Date().toISOString() }).eq('id', open.id)
@@ -688,6 +722,62 @@ async function renderClock(box) {
   if (!open) whereAmI(false).then(w => { if (w.branch && document.body.contains(box)) { hint = w.branch.name; paint(); } });
   clearInterval(clockTimer);
   if (open) clockTimer = setInterval(() => document.body.contains(box) ? paint() : clearInterval(clockTimer), 60000);
+}
+
+// ---------- סגירת יום: 3–5 תמונות של החנות ----------
+const CLOSE_MIN = 3, CLOSE_MAX = 5;
+function closingDialog(branchId) {
+  return new Promise(res => {
+    const files = [];
+    let done = false;
+    const bname = branchName(branchId) || 'הסניף';
+    const d = openDialog(`<div class="card closing">
+      <h2>🌙 סגירת יום · ${esc(bname)}</h2>
+      <p class="muted" style="margin:0">את/ה אחרון/ה בסניף. צלמו ${CLOSE_MIN} עד ${CLOSE_MAX} תמונות שמראות איך החנות נראית. רק המנהל רואה אותן, והן נמחקות אחרי 3 ימים.</p>
+      <div class="shots" id="cl-shots"></div>
+      <input type="file" id="cl-file" accept="image/*" capture="environment" hidden>
+      <label for="cl-note">הערה (לא חובה)<input id="cl-note" placeholder="למשל: המזגן נשאר דלוק במחסן"></label>
+      <p class="err" id="cl-err"></p>
+      <button class="btn sun block" id="cl-save" disabled>✓ סגירת היום ויציאה</button>
+      <button type="button" class="ghost" data-close>ביטול</button></div>`);
+    d.addEventListener('close', () => res(done));
+    const $ = id => d.querySelector('#' + id), urls = [];
+    const paint = () => {
+      urls.forEach(u => URL.revokeObjectURL(u)); urls.length = 0;
+      $('cl-shots').innerHTML = files.map((f, i) => { const u = URL.createObjectURL(f); urls.push(u);
+        return `<div class="shot"><img src="${u}" alt="תמונה ${i + 1}"><button type="button" data-rm="${i}" aria-label="הסרת תמונה">✕</button></div>`; }).join('')
+        + (files.length < CLOSE_MAX ? `<button type="button" class="shot add" id="cl-add">📷<span>צילום</span></button>` : '')
+        + `<span class="shotn ${files.length >= CLOSE_MIN ? 'ok' : ''}">${files.length}/${CLOSE_MAX}${files.length >= CLOSE_MIN ? ' ✓' : ` · עוד ${CLOSE_MIN - files.length}`}</span>`;
+      $('cl-save').disabled = files.length < CLOSE_MIN;
+    };
+    $('cl-shots').onclick = e => {
+      if (e.target.closest('#cl-add')) return $('cl-file').click();
+      const b = e.target.closest('[data-rm]'); if (b) { files.splice(+b.dataset.rm, 1); paint(); }
+    };
+    $('cl-file').onchange = () => { const f = $('cl-file').files[0]; if (f && files.length < CLOSE_MAX) files.push(f); $('cl-file').value = ''; paint(); };
+    $('cl-save').onclick = async () => {
+      const btn = $('cl-save'); btn.disabled = true; $('cl-err').textContent = '';
+      try {
+        const photos = [];
+        for (const [i, f] of files.entries()) { btn.textContent = `מעלה תמונה ${i + 1}/${files.length}…`; photos.push(await uploadPhoto(f, 'closing')); }
+        const { error } = await sb.from('day_closings').insert({ branch_id: branchId, closed_by: me.id, photos, note: $('cl-note').value.trim() || null });
+        if (error) throw new Error('שמירת הסגירה נכשלה. נסו שוב.');
+        done = true; d.close();
+      } catch (err) { $('cl-err').textContent = err.message; btn.textContent = '✓ סגירת היום ויציאה'; btn.disabled = false; }
+    };
+    paint();
+  });
+}
+// למנהל: הסגירות האחרונות עם התמונות
+async function renderClosings(anchor) {
+  const { data } = await sb.from('day_closings').select('*').order('closed_at', { ascending: false }).limit(6);
+  if (!data?.length || !document.body.contains(anchor)) return;
+  const [map, urls] = await Promise.all([names(), photoUrls(data.flatMap(c => c.photos))]);
+  anchor.insertAdjacentHTML('afterend', `<section class="card"><h2>🌙 סגירות אחרונות</h2><div class="list">${data.map(c => `<div class="closingrow">
+    <div class="row"><b>${esc(branchName(c.branch_id) || 'סניף')}</b><span class="muted">${esc(nameOf(map, c.closed_by))} · ${fmtTime(c.closed_at)}</span></div>
+    ${c.note ? `<p style="margin:0">💬 ${esc(c.note)}</p>` : ''}
+    ${c.photos_deleted_at ? '<p class="muted" style="margin:0;font-size:.85rem">התמונות נמחקו אוטומטית אחרי 3 ימים</p>' : ''}
+    <div class="shots view">${c.photos.map(p => urls[p] ? `<a href="${urls[p]}" target="_blank" rel="noopener" class="shot"><img src="${urls[p]}" alt="" loading="lazy"></a>` : '').join('')}</div></div>`).join('')}</div></section>`);
 }
 
 // ---------- לוח בקרה: מי במשמרת, פעולות מהירות והודעות ----------
@@ -708,6 +798,8 @@ async function managerLive(view) {
         <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
         <span class="chip ok">${esc(branchName(a.branch_id) || 'במשמרת')}</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
     <section class="card"><h2>הודעות אחרונות שנשלחו</h2><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></section>`);
+  const shiftCard = [...view.querySelectorAll('section.card')].find(x => x.textContent.includes('במשמרת עכשיו'));
+  if (shiftCard) renderClosings(shiftCard);
   view.querySelector('#qtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), renderView);
   view.querySelector('#qmsg').onclick = () => messageDialog(map);
 }
@@ -1242,7 +1334,7 @@ async function viewReports(view) {
   const [map, { data: tasks }, { data: att }, { data: reps }] = await Promise.all([
     names(),
     sb.from('tasks').select('id, title, task_date, status, due_at, done_at, done_by, assignee_id').gte('task_date', P.from).lte('task_date', P.to),
-    sb.from('attendance').select('user_id, clock_in, clock_out').gte('clock_in', fromTs).lt('clock_in', toTs),
+    sb.from('attendance').select('user_id, clock_in, clock_out, branch_id').gte('clock_in', fromTs).lt('clock_in', toTs),
     sb.from('reports').select('kind, created_by, status').gte('created_at', fromTs).lt('created_at', toTs),
   ]);
   if (currentRoute() !== 'reports') return;
@@ -1266,6 +1358,7 @@ async function viewReports(view) {
     <div class="seg" role="tablist"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
     <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
     <button class="btn sun" id="csv">⬇️ ייצוא שעות לאקסל</button>
+    <button class="btn ghost" id="attprint">🖨️ דף נוכחות להדפסה / PDF</button>
   </section>
   <section class="kpis kpis4">
     <div class="kpi"><b>${pct}%</b><span>ביצוע משימות (${done.length}/${T.length})</span></div>
@@ -1285,7 +1378,9 @@ async function viewReports(view) {
     <p class="muted" style="margin:0;font-size:.85rem">לחצו על שם עובד כדי לראות היסטוריית ביצועים.</p></section>
   <section class="card"><h2>דיווחים מהחנות</h2><div class="kinds">${kinds.map(k => `<div class="kind" style="cursor:default"><span>${k.i}</span>${k.l}<b style="margin-inline-start:auto">${k.n}</b></div>`).join('')}</div></section>
   ${late.length ? `<section class="card"><h2>משימות באיחור</h2><div class="list">${late.slice(0, 10).map(t => `<div class="item" style="cursor:default">
-      <span class="who"><b>${esc(t.title)}</b><span>${dayLabel(t.task_date)} · יעד ${hm(t.due_at)} · ${t.status === 'done' ? 'בוצע ' + hm(t.done_at) + ' ע״י ' + esc(nameOf(map, t.done_by)) : 'לא בוצע'}</span></span></div>`).join('')}</div>${late.length > 10 ? `<p class="muted" style="margin:0">ועוד ${late.length - 10}…</p>` : ''}</section>` : ''}`;
+      <span class="who"><b>${esc(t.title)}</b><span>${dayLabel(t.task_date)} · יעד ${hm(t.due_at)} · ${t.status === 'done' ? 'בוצע ' + hm(t.done_at) + ' ע״י ' + esc(nameOf(map, t.done_by)) : 'לא בוצע'}</span></span></div>`).join('')}</div>${late.length > 10 ? `<p class="muted" style="margin:0">ועוד ${late.length - 10}…</p>` : ''}</section>` : ''}
+  <section class="card" id="bkcard"><h2>💾 גיבויים</h2><p class="muted" style="margin:0">טוען…</p></section>`;
+  renderBackups(view.querySelector('#bkcard'));
 
   view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
     rep.mode = b.dataset.mode; rep.anchor = rep.mode === 'week' ? weekStartOf(todayIL()) : monthStartOf(todayIL()); viewReports(view);
@@ -1294,7 +1389,30 @@ async function viewReports(view) {
   view.querySelector('#rprev').onclick = () => step(-1);
   view.querySelector('#rnext').onclick = () => step(1);
   view.querySelector('#csv').onclick = () => exportHours(P, A, map, rows);
+  view.querySelector('#attprint').onclick = () => attendancePick(P, A, map, rows);
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => historyDialog(map[b.dataset.hist]));
+}
+
+// גיבוי אוטומטי כל שבת בלילה (8 אחרונים נשמרים). מנהל יכול להוריד או לגבות עכשיו.
+async function renderBackups(card) {
+  const { data: files } = await sb.storage.from('backups').list('', { sortBy: { column: 'name', order: 'desc' }, limit: 8 });
+  if (!document.body.contains(card)) return;
+  const list = (files || []).filter(f => f.name.startsWith('backup-'));
+  const when = f => fmtTime(f.created_at || f.updated_at);
+  card.innerHTML = `<h2>💾 גיבויים</h2>
+    <p class="muted" style="margin:0">כל הנתונים נשמרים אוטומטית כל שבת בלילה. נשמרים 8 הגיבויים האחרונים.</p>
+    <div class="list">${list.length ? list.map(f => `<div class="item" style="cursor:default"><span class="who"><b>${when(f)}</b>
+      <span>${Math.round((f.metadata?.size || 0) / 1024)} KB</span></span><button type="button" class="ghost" data-bk="${esc(f.name)}">⬇️ הורדה</button></div>`).join('')
+      : '<p class="muted">עוד אין גיבויים</p>'}</div>
+    <button type="button" class="btn" id="bknow">גיבוי עכשיו</button>`;
+  card.onclick = async e => {
+    const b = e.target.closest('[data-bk]');
+    if (b) { const { data } = await sb.storage.from('backups').createSignedUrl(b.dataset.bk, 300, { download: true });
+      if (data?.signedUrl) location.href = data.signedUrl; else toast('ההורדה נכשלה'); }
+    if (e.target.id === 'bknow') { e.target.disabled = true; e.target.textContent = 'מגבה…';
+      const { data, error } = await sb.functions.invoke('backup', { body: {} });
+      toast(error || !data?.ok ? 'הגיבוי נכשל' : 'הגיבוי נשמר ✓'); renderBackups(card); }
+  };
 }
 
 // היסטוריית ביצועים: 8 השבועות האחרונים
@@ -1323,6 +1441,46 @@ async function historyDialog(p) {
       <td><span class="hbar"><i style="width:${x.done / maxT * 100}%"></i></span>${x.done}</td>
       <td class="${x.late ? 't-bad' : ''}">${x.late}</td><td>${x.reps}</td></tr>`).join('')}</tbody></table></div>`;
   card.querySelector('[data-close]').onclick = () => d.close();
+}
+
+// ---------- דף נוכחות להדפסה (עמוד לכל עובד) ----------
+function attendancePick(P, A, map, rows) {
+  const ppl = rows.filter(r => r.shifts).map(r => r.p);
+  if (!ppl.length) return toast('אין משמרות בתקופה הזו');
+  const d = openDialog(`<div class="card"><div class="row"><h2>🖨️ דף נוכחות</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <p class="muted" style="margin:0">${P.label} · עמוד לכל עובד</p>
+    <button type="button" class="btn sun block" data-ap="all">כל העובדים (${ppl.length})</button>
+    ${ppl.map(p => `<button type="button" class="btn ghost block" data-ap="${p.id}">${esc(p.full_name)}</button>`).join('')}</div>`);
+  d.querySelectorAll('[data-ap]').forEach(b => b.onclick = async () => {
+    const who = b.dataset.ap === 'all' ? ppl : ppl.filter(p => p.id === b.dataset.ap);
+    d.close(); printAttendance(P, A, who, await branches());
+  });
+}
+function printAttendance(P, A, ppl, br) {
+  const days = []; for (let x = P.from; x <= P.to; x = addDays(x, 1)) days.push(x);
+  const dlabel = x => `${+x.slice(8)}.${+x.slice(5, 7)}`;
+  const hrs = a => a.clock_out ? (new Date(a.clock_out) - new Date(a.clock_in)) / 3600e3 : 0;
+  const page = p => {
+    const mine = A.filter(a => a.user_id === p.id).sort((a, b) => a.clock_in.localeCompare(b.clock_in));
+    const cnt = {}; mine.forEach(a => cnt[a.branch_id] = (cnt[a.branch_id] || 0) + 1);
+    const bnames = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).map(id => br.find(b => b.id === +id)?.name).filter(Boolean);
+    const total = mine.reduce((t, a) => t + hrs(a), 0);
+    const body = days.map(x => {
+      const s = mine.filter(a => todayIL(new Date(a.clock_in)) === x), t = s.reduce((n, a) => n + hrs(a), 0);
+      const io = i => s[i] ? `<td>${hm(s[i].clock_in)}</td><td>${s[i].clock_out ? hm(s[i].clock_out) : '—'}</td>` : '<td></td><td></td>';
+      const extra = s.slice(2).map(a => a.clock_out ? `משמרת נוספת ${hm(a.clock_in)}–${hm(a.clock_out)}` : `כניסה ${hm(a.clock_in)}`).join(', ');
+      const note = [extra, s.some(a => !a.clock_out) ? 'לא נרשמה יציאה' : ''].filter(Boolean).join(' · ');
+      return `<tr class="${s.length ? '' : 'off'}"><td>${dlabel(x)}</td><td>${WEEKDAYS[dowOf(x)]}</td>${io(0)}${io(1)}<td class="num">${t ? t.toFixed(2) : ''}</td><td>${esc(note)}</td></tr>`;
+    }).join('');
+    return `<section class="sheet"><h1>דוח נוכחות – ${P.label}</h1>
+      <div class="fields"><span>חברה: <b>פידבק – ממלכת החיות</b></span><span>סניף: <b>${esc(bnames.join(', ') || '—')}</b></span>
+        <span>שם עובד: <b>${esc(p.full_name)}</b></span><span>ת.ז.: ________________</span></div>
+      <table class="att"><thead><tr><th>תאריך</th><th>יום</th><th>כניסה</th><th>יציאה</th><th>כניסה</th><th>יציאה</th><th>סה״כ שעות</th><th>הערה</th></tr></thead>
+      <tbody>${body}</tbody><tfoot><tr><td colspan="6">סה״כ: ${mine.length} משמרות</td><td class="num">${total.toFixed(2)}</td><td></td></tr></tfoot></table>
+      <div class="sign"><span>חתימת העובד: __________</span><span>תאריך הגשה: __________</span></div>
+      <div class="sign"><span>אישור מנהל: __________</span><span>תאריך אישור: __________</span></div></section>`;
+  };
+  printHtml(ppl.map(page).join(''));
 }
 
 // ---------- ייצוא שעות לאקסל (CSV עם עברית) ----------
@@ -1354,8 +1512,12 @@ async function exportHours(P, A, map, rows) {
 const UNITS = { kg: 'ק״ג', g: 'גרם', l: 'ליטר', size: 'מידה', variant: 'סוג/טעם', unit: 'יחידות' };
 const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
 const sizeKey = s => { const n = parseFloat(String(s).replace(',', '.')); if (!isNaN(n)) return n;
-  const i = SIZE_ORDER.indexOf(String(s).toUpperCase()); return i < 0 ? 1e6 : 1e5 + i; };
-const sortSizes = arr => [...arr].sort((a, b) => sizeKey(a) - sizeKey(b) || String(a).localeCompare(String(b)));
+  const i = SIZE_ORDER.indexOf(String(s).toUpperCase()); return i < 0 ? -1 : 1e5 + i; };
+// תמיד מהגדול לקטן: השקים הכבדים ראשונים
+const sortSizes = arr => [...arr].sort((a, b) => sizeKey(b) - sizeKey(a) || String(a).localeCompare(String(b)));
+const weightKg = (size, unit) => { const n = parseFloat(String(size ?? '').replace(',', '.')); if (isNaN(n)) return 0;
+  return unit === 'g' ? n / 1000 : unit === 'kg' || unit === 'l' ? n : 0; };
+const byHeavy = (a, b) => weightKg(b.size, b.unit) - weightKg(a.size, a.unit);
 const sizeLabel = (size, unit) => !size ? '' : unit === 'variant' ? String(size) : unit === 'size' ? String(size).toUpperCase() : unit === 'unit' ? `${size} יח׳` : `${size} ${UNITS[unit] || ''}`;
 let productsCache = null;
 async function products(force) {
@@ -1363,53 +1525,162 @@ async function products(force) {
   return productsCache;
 }
 
-// בורר מוצר + גודל + כמות, עם רשימת פריטים. מחזיר toReports() לשמירה.
-async function productPicker(box) {
+// חיפוש סלחני: בלי אמות קריאה (א/ו/י/ה/ע), אותיות סופיות, תעתיק מאנגלית, ושגיאת אות אחת
+const LAT = [['sh', 'ש'], ['ch', 'כ'], ['tz', 'צ'], ['ts', 'צ'], ['ph', 'פ'], ['th', 'ת'], ['ck', 'ק'], ['x', 'קס'],
+  ...'bבcקdדfפgגhהjגkקlלmמnנpפqקrרsסtטvוwוzזyי'.match(/../g).map(x => [x[0], x[1]])];
+const HCLS = { 'ך': 'ק', 'כ': 'ק', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ', 'ת': 'ט', 'ש': 'ס', 'ח': 'ק' };
+const normTxt = t => String(t).toLowerCase().replace(/[׳'"״\-–,.()/+]/g, ' ').replace(/\s+/g, ' ').trim();
+const skel = w => { let s = String(w).toLowerCase(); for (const [a, b] of LAT) s = s.split(a).join(b);
+  return s.replace(/[a-z0-9]/g, c => /\d/.test(c) ? c : '').replace(/./g, c => HCLS[c] ?? c).replace(/[אויהע]/g, '').replace(/(.)\1+/g, '$1'); };
+const lev1 = (a, b) => {  // האם המרחק בין המחרוזות לכל היותר 1
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+  return d + (a.length - i) + (b.length - j) <= 1;
+};
+const searchIndex = list => list.map(p => { const n = normTxt(p.name), sk = n.split(' ').map(skel).filter(Boolean); return { p, n, sk, all: sk.join('') }; });
+function searchProducts(idx, q, max = 8) {
+  const words = normTxt(q).split(' ').filter(Boolean);
+  if (!words.length) return [];
+  const qs = words.map(w => [w, skel(w)]);
+  const out = [];
+  for (const x of idx) {
+    let score = 0, tier = 3;
+    for (const [w, s] of qs) {
+      let t = 0;
+      if (x.n.includes(w)) t = 3;
+      else if (s && x.sk.some(k => k === s || (s.length >= 3 && k.startsWith(s))) || (s.length >= 4 && x.all.includes(s))) t = 2;
+      else if (s.length >= 4 && x.sk.some(k => lev1(k, s))) t = 1;
+      if (!t) { tier = 0; break; }
+      score += t; tier = Math.min(tier, t);
+    }
+    if (tier) out.push({ x, score, tier });
+  }
+  const q0 = normTxt(q);
+  return out.sort((a, b) => b.tier - a.tier || b.score - a.score || (b.x.n.startsWith(q0) - a.x.n.startsWith(q0)) || a.x.n.length - b.x.n.length)
+    .slice(0, max).map(o => o.x.p);
+}
+
+// בורר מוצרים: לחיצה על גודל מוסיפה לרשימה, כמויות ברשימה, סיכום משקל, טיוטה נשמרת במכשיר
+async function productPicker(box, draftKey) {
   const list = await products(true);
-  const cart = [];
-  let size = null, qty = 1;
+  const idx = searchIndex(list);
+  const DK = draftKey ? 'pp-draft-' + draftKey : null;
+  let cart = [];
   box.innerHTML = `<div class="picker">
-    <label for="pp-name">מוצר<input id="pp-name" list="pp-list" autocomplete="off" placeholder="התחילו להקליד, למשל: רויאל קנין"></label>
-    <datalist id="pp-list">${list.map(p => `<option value="${esc(p.name)}"></option>`).join('')}</datalist>
+    <p class="draftnote" id="pp-draft" hidden>📝 שוחזרה רשימה שלא נשלחה <button type="button" class="ghost" id="pp-clear">ניקוי</button></p>
+    <div class="ac"><label for="pp-name">מוצר<input id="pp-name" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
+      role="combobox" aria-autocomplete="list" aria-controls="pp-sug" aria-expanded="false" placeholder="התחילו להקליד, למשל: רויאל קנין"></label>
+      <div class="ac-list" id="pp-sug" role="listbox" hidden></div></div>
     <div id="pp-unitw" hidden><span class="muted" style="font-size:.85rem">מוצר חדש – באיזו יחידה נמדד?</span>
       <div class="unitrow">${Object.entries(UNITS).map(([k, l], i) => `<button type="button" class="unit ${i ? '' : 'on'}" data-unit="${k}">${l}</button>`).join('')}</div></div>
-    <div><b style="font-size:.9rem" id="pp-sizet">גודל אריזה</b><div class="sizes" id="pp-sizes"></div></div>
-    <div class="row" style="justify-content:flex-start;gap:14px"><b style="font-size:.9rem">כמות</b>
-      <div class="stepper"><button type="button" data-q="-1" aria-label="פחות">−</button><b id="pp-qty">1</b><button type="button" data-q="1" aria-label="יותר">+</button></div></div>
-    <button type="button" class="btn" id="pp-add">+ הוספה לרשימה</button>
-    <div class="list" id="pp-cart"></div></div>`;
+    <div id="pp-sizew" hidden><b style="font-size:.9rem" id="pp-sizet">גודל אריזה</b> <span class="muted" style="font-size:.8rem" id="pp-hint">לחיצה מוסיפה לרשימה</span>
+      <div class="sizes" id="pp-sizes"></div></div>
+    <button type="button" class="btn" id="pp-add" hidden>+ הוספה לרשימה</button>
+    <div class="list" id="pp-cart"></div>
+    <p class="pp-total" id="pp-total" hidden></p></div>`;
   const $ = id => box.querySelector('#' + id);
+  const sug = $('pp-sug'), inp = $('pp-name');
   let unit = 'kg';
-  const prod = () => list.find(p => p.name === $('pp-name').value.trim());
-  const paintSizes = () => {
-    const p = prod(); $('pp-unitw').hidden = !!p || !$('pp-name').value.trim();
-    const u = p?.unit || unit, opts = sortSizes(p?.sizes || []);
-    $('pp-sizet').textContent = u === 'variant' ? 'סוג / טעם' : u === 'size' ? 'מידה' : 'גודל אריזה';
-    $('pp-sizes').innerHTML = opts.map(s => `<button type="button" class="sz ${s === size ? 'on' : ''}" data-size="${esc(s)}">${esc(sizeLabel(s, u))}</button>`).join('')
-      + `<input id="pp-other" class="sz-other" placeholder="${u === 'size' ? 'מידה אחרת' : 'גודל אחר'}" value="${size && !opts.includes(size) ? esc(size) : ''}" inputmode="${u === 'size' ? 'text' : 'decimal'}">`;
-  };
-  paintSizes();
-  $('pp-name').oninput = () => { size = null; paintSizes(); };
-  box.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { unit = b.dataset.unit; box.querySelectorAll('[data-unit]').forEach(x => x.classList.toggle('on', x === b)); paintSizes(); });
-  $('pp-sizes').onclick = e => { const b = e.target.closest('[data-size]'); if (b) { size = b.dataset.size; paintSizes(); } };
-  $('pp-sizes').oninput = e => { if (e.target.id === 'pp-other') { size = e.target.value.trim() || null; box.querySelectorAll('.sz.on').forEach(x => x.classList.remove('on')); } };
-  box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { qty = Math.max(1, Math.min(999, qty + +b.dataset.q)); $('pp-qty').textContent = qty; });
-  const paintCart = () => {
-    $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item" style="cursor:default"><span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
-      <span class="chip ok">× ${c.qty}</span><button type="button" class="ghost danger" data-rm="${i}" aria-label="הסרה">✕</button></div>`).join('');
-  };
-  $('pp-cart').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { cart.splice(+b.dataset.rm, 1); paintCart(); } };
-  $('pp-add').onclick = () => {
-    const name = $('pp-name').value.trim();
+  const prod = () => list.find(p => p.name === inp.value.trim());
+  const curUnit = () => prod()?.unit || unit;
+  const inCart = (name, size) => cart.find(c => c.name === name && (c.size || null) === (size || null));
+
+  const saveDraft = () => { if (!DK) return;
+    if (cart.length || inp.value.trim()) ls.set(DK, JSON.stringify({ at: Date.now(), name: inp.value, cart: cart.map(({ name, unit, size, qty }) => ({ name, unit, size, qty })) }));
+    else ls.del(DK); };
+  const addItem = (size, n = 1) => {
+    const name = inp.value.trim();
     if (!name) return toast('בחרו או הקלידו מוצר');
-    const p = prod(), u = p?.unit || unit;
-    const same = cart.find(c => c.name === name && c.size === size);
-    if (same) same.qty += qty; else cart.push({ name, product: p, unit: u, size, qty });
-    $('pp-name').value = ''; size = null; qty = 1; $('pp-qty').textContent = 1; paintSizes(); paintCart(); $('pp-name').focus();
+    const same = inCart(name, size);
+    if (same) same.qty = Math.min(999, same.qty + n); else cart.push({ name, product: prod(), unit: curUnit(), size: size || null, qty: n });
+    navigator.vibrate?.(10);
+    paintSizes(); paintCart();
   };
+
+  const paintSizes = () => {
+    const name = inp.value.trim(), p = prod(), u = curUnit(), opts = sortSizes(p?.sizes || []);
+    $('pp-unitw').hidden = !!p || !name;
+    $('pp-sizew').hidden = !name;
+    $('pp-sizet').textContent = u === 'variant' ? 'סוג / טעם' : u === 'size' ? 'מידה' : 'גודל אריזה';
+    $('pp-hint').hidden = !opts.length;
+    const other = $('pp-other')?.value || '';
+    $('pp-sizes').innerHTML = opts.map(s => { const c = inCart(name, s);
+      return `<button type="button" class="sz ${c ? 'on' : ''}" data-size="${esc(s)}">${esc(sizeLabel(s, u))}${c ? ` <span class="szn" dir="ltr">×${c.qty}</span>` : ''}</button>`; }).join('')
+      + `<input id="pp-other" class="sz-other" placeholder="${u === 'size' ? 'מידה אחרת' : 'גודל אחר'}" value="${esc(other)}" inputmode="${u === 'size' ? 'text' : 'decimal'}" enterkeyhint="done">`;
+    paintAdd();
+  };
+  const paintAdd = () => {
+    const name = inp.value.trim(), other = $('pp-other')?.value.trim(), hasSizes = !!prod()?.sizes?.length;
+    $('pp-add').hidden = !name || (hasSizes && !other);
+    $('pp-add').textContent = other ? `+ הוספת ${sizeLabel(other, curUnit())}` : '+ הוספה לרשימה';
+  };
+  const kgOf = c => (c.unit === 'kg' || c.unit === 'g') ? weightKg(c.size, c.unit) * c.qty : 0;
+  const paintCart = () => {
+    cart.sort(byHeavy);
+    $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item pp-line"><span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
+      <div class="stepper sm"><button type="button" data-dq="-1" data-i="${i}" aria-label="פחות">−</button><b>${c.qty}</b><button type="button" data-dq="1" data-i="${i}" aria-label="יותר">+</button></div>
+      <button type="button" class="ghost danger" data-rm="${i}" aria-label="הסרה">✕</button></div>`).join('');
+    const n = cart.reduce((t, c) => t + c.qty, 0), kg = cart.reduce((t, c) => t + kgOf(c), 0);
+    $('pp-total').hidden = !cart.length;
+    $('pp-total').innerHTML = `סה״כ <b>${n}</b> ${n === 1 ? 'פריט' : 'פריטים'}${kg ? ` · <b>${+kg.toFixed(1)}</b> ק״ג` : ''}`;
+    saveDraft();
+  };
+
+  // הצעות
+  let sugIdx = -1, blurT;
+  const closeSug = () => { sug.hidden = true; sugIdx = -1; inp.setAttribute('aria-expanded', 'false'); };
+  const paintSug = () => {
+    if (!inp.value.trim() || prod()) return closeSug();
+    const hits = searchProducts(idx, inp.value);
+    sugIdx = -1;
+    sug.innerHTML = hits.length ? hits.map((p, i) => `<button type="button" role="option" data-i="${i}" data-name="${esc(p.name)}">${esc(p.name)}${p.sizes?.length ? `<small>${p.sizes.length === 1 ? 'גודל אחד' : p.sizes.length + ' גדלים'}</small>` : ''}</button>`).join('')
+      : '<div class="ac-none">אין מוצר כזה – יתווסף כמוצר חדש</div>';
+    sug.hidden = false; inp.setAttribute('aria-expanded', 'true');
+  };
+  const pick = name => { inp.value = name; closeSug(); if ($('pp-other')) $('pp-other').value = ''; paintSizes(); saveDraft(); inp.blur(); };
+  sug.onpointerdown = sug.onmousedown = e => e.preventDefault();  // שהמקלדת לא תיסגר לפני הבחירה
+  sug.onclick = e => { const b = e.target.closest('[data-name]'); if (b) pick(b.dataset.name); };
+  inp.oninput = () => { clearTimeout(blurT); if ($('pp-other')) $('pp-other').value = ''; paintSizes(); paintSug(); saveDraft(); };
+  inp.onfocus = () => { clearTimeout(blurT); if (prod()) inp.select(); paintSug(); };  // מוצר שנבחר מסומן – הקלדה מחליפה אותו
+  inp.onblur = () => { blurT = setTimeout(closeSug, 150); };
+  inp.onkeydown = e => {
+    const opts = [...sug.querySelectorAll('[data-name]')];
+    if (sug.hidden || !opts.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length; opts.forEach((o, i) => o.classList.toggle('on', i === sugIdx)); }
+    else if (e.key === 'Enter') { e.preventDefault(); pick(opts[Math.max(0, sugIdx)].dataset.name); }
+    else if (e.key === 'Escape') closeSug();
+  };
+
+  box.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { unit = b.dataset.unit; box.querySelectorAll('[data-unit]').forEach(x => x.classList.toggle('on', x === b)); paintSizes(); });
+  $('pp-sizes').onclick = e => { const b = e.target.closest('[data-size]'); if (b) addItem(b.dataset.size); };
+  $('pp-sizes').oninput = e => { if (e.target.id === 'pp-other') paintAdd(); };
+  $('pp-sizes').onkeydown = e => { if (e.target.id === 'pp-other' && e.key === 'Enter') { e.preventDefault(); $('pp-add').click(); } };
+  $('pp-add').onclick = () => { const o = $('pp-other')?.value.trim() || null; addItem(o); if ($('pp-other')) $('pp-other').value = ''; paintSizes(); };
+  $('pp-cart').onclick = e => {
+    const r = e.target.closest('[data-rm]'), q = e.target.closest('[data-dq]');
+    if (r) cart.splice(+r.dataset.rm, 1);
+    else if (q) { const c = cart[+q.dataset.i]; c.qty = Math.max(1, Math.min(999, c.qty + +q.dataset.dq)); }
+    else return;
+    paintCart(); paintSizes();
+  };
+  $('pp-clear').onclick = () => { cart = []; inp.value = ''; $('pp-draft').hidden = true; paintCart(); paintSizes(); };
+
+  // שחזור טיוטה (עד שבוע)
+  try { const d = DK && JSON.parse(ls.get(DK) || 'null');
+    if (d && Date.now() - d.at < 7 * 864e5 && (d.cart?.length || d.name)) {
+      cart = (d.cart || []).map(c => ({ ...c, product: list.find(p => p.name === c.name) }));
+      inp.value = d.name || ''; $('pp-draft').hidden = false;
+    } } catch {}
+  paintSizes(); paintCart();
+
+  // מוצר שהוקלד ולא נוסף (למשל מוצר חדש בלי גודל)
+  const flushTyped = () => { if (inp.value.trim() && !cart.some(c => c.name === inp.value.trim())) $('pp-add').click(); };
   const api = {
+    clearDraft() { if (DK) ls.del(DK); },
     async toItems() {
-      if ($('pp-name').value.trim()) $('pp-add').click();  // פריט שהוקלד ולא נוסף
+      flushTyped();
       const out = [];
       for (const c of cart) {
         let p = c.product || (await products()).find(x => x.name === c.name);
@@ -1423,7 +1694,7 @@ async function productPicker(box) {
       return out;
     },
     async toReports() {
-      if ($('pp-name').value.trim()) $('pp-add').click();  // פריט שהוקלד ולא נוסף
+      flushTyped();
       const out = [];
       for (const c of cart) {
         let p = c.product || (await products()).find(x => x.name === c.name);
@@ -1441,7 +1712,7 @@ async function productPicker(box) {
   return api;
 }
 
-// קיבוץ חוסרים: מוצר ← גודל (ממוין מקטן לגדול), עם סכום כמויות
+// קיבוץ חוסרים: מוצר ← גודל (מהגדול לקטן), עם סכום כמויות
 function groupShortages(rows, prods) {
   const groups = {};
   for (const r of rows) {
@@ -1452,8 +1723,9 @@ function groupShortages(rows, prods) {
     const l = g.lines[sk] ||= { size: r.size, legacy: !r.product_id ? r.quantity : null, qty: 0, ids: [], who: new Set() };
     l.qty += r.qty || 0; l.ids.push(r.id); l.who.add(r.created_by);
   }
-  return Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'he')).map(g => ({ ...g,
-    lines: Object.values(g.lines).sort((a, b) => sizeKey(a.size ?? '') - sizeKey(b.size ?? '')) }));
+  const heavy = g => Math.max(0, ...Object.values(g.lines).map(l => weightKg(l.size, g.unit)));
+  return Object.values(groups).sort((a, b) => heavy(b) - heavy(a) || a.name.localeCompare(b.name, 'he')).map(g => ({ ...g,
+    lines: Object.values(g.lines).sort((a, b) => sizeKey(b.size ?? '') - sizeKey(a.size ?? '')) }));
 }
 const lineText = (g, l) => [l.size ? sizeLabel(l.size, g.unit) : l.legacy, l.qty ? '× ' + l.qty : ''].filter(Boolean).join(' ') || '—';
 
@@ -1515,13 +1787,13 @@ async function viewOrders(view) {
   view.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.ord, { ordered_at: new Date().toISOString(), ordered_by: me.id }, 'סומן כהוזמן'); });
   view.querySelectorAll('[data-got]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.got, { status: 'handled' }, 'סומן שהתקבל'); });
   view.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { b.disabled = true; upd(b.dataset.undo, { ordered_at: null, ordered_by: null }, 'הוחזר לרשימת ההזמנה'); });
-  const picker = await productPicker(view.querySelector('#opick'));
+  const picker = await productPicker(view.querySelector('#opick'), 'orders');
   view.querySelector('#of').onsubmit = async e => {
     e.preventDefault();
     const rows = await picker.toReports();
     if (!rows.length) return toast('הוסיפו לפחות פריט אחד');
     const { error } = await sb.from('reports').insert(rows.map(r => ({ ...r, created_by: me.id })));
-    toast(error ? 'השמירה נכשלה' : 'נוסף לרשימת ההזמנה'); viewOrders(view);
+    if (!error) picker.clearDraft(); toast(error ? 'השמירה נכשלה' : 'נוסף לרשימת ההזמנה'); viewOrders(view);
   };
   const splitSizes = v => sortSizes([...new Set(v.split(/[,،]/).map(x => x.trim()).filter(Boolean))]);
   const catRow = p => `<div class="catrow" data-pid="${p.id}"><input id="pn-${p.id}" value="${esc(p.name)}" aria-label="שם מוצר">
@@ -1618,7 +1890,7 @@ async function viewGoods(view) {
   <section class="card"><h2>לליקוט (${active.length})</h2><div class="list">${active.length ? active.map(card).join('') : '<p class="muted">אין רשימות שמחכות לליקוט</p>'}</div></section>
   ${sent.length ? `<section class="card"><h2>בדרך לסניף (${sent.length})</h2><div class="list">${sent.map(card).join('')}</div></section>` : ''}
   ${got.length ? `<details class="card"><summary><h2 style="display:inline">התקבלו ב-14 הימים האחרונים (${got.length})</h2></summary><div class="list">${got.map(card).join('')}</div></details>` : ''}`;
-  const picker = await productPicker(view.querySelector('#gpick'));
+  const picker = await productPicker(view.querySelector('#gpick'), 'goods');
   view.querySelector('#gf').onsubmit = async e => {
     e.preventDefault();
     const btn = view.querySelector('#gsend'); btn.disabled = true;
@@ -1630,10 +1902,40 @@ async function viewGoods(view) {
       if (error) throw new Error('השליחה נכשלה');
       const { error: e2 } = await sb.from('goods_request_items').insert(items.map(i => ({ ...i, request_id: req.id })));
       if (e2) { await sb.from('goods_requests').delete().eq('id', req.id); throw new Error('השליחה נכשלה'); }
-      toast('הרשימה נשלחה למחסן 📋'); viewGoods(view);
+      picker.clearDraft(); toast('הרשימה נשלחה למחסן 📋'); viewGoods(view);
     } catch (err) { toast(err.message); btn.disabled = false; }
   };
   view.querySelectorAll('[data-req]').forEach(b => b.onclick = () => goodsDialog(+b.dataset.req, br, map, () => viewGoods(view)));
+}
+
+// הדפסה / PDF של רשימת סחורה – הדפדפן מרנדר (עברית תקינה), "שמירה כ-PDF" בחלון ההדפסה
+async function printGoods(r, items, names_, groups, br, map) {
+  // רענון מצב הליקוט העדכני לפני הדפסה
+  const { data: fresh } = await sb.from('goods_request_items').select('*').eq('request_id', r.id);
+  if (fresh) { for (const k in groups) delete groups[k]; for (const i of fresh) (groups[i.name] ||= []).push(i); }
+  const names = names_.filter(n => groups[n]).concat(Object.keys(groups).filter(n => !names_.includes(n)));
+  const bname = br.find(b => b.id === r.branch_id)?.name || 'סניף';
+  const done_ = r.status === 'sent' || r.status === 'received';
+  const all = Object.values(groups).flat();
+  const kg = all.reduce((s, i) => s + weightKg(i.size, i.unit) * (i.qty || 0), 0);
+  const rows = names.map(n => sortBySize(groups[n]).map((i, k) => `<tr>
+    <td>${k ? '' : esc(n)}</td><td dir="auto">${esc(sizeLabel(i.size, i.unit) || '—')}</td><td class="num">${i.qty}</td>
+    <td class="num">${done_ ? (i.missing ? 'חסר' : (i.picked_qty ?? i.qty)) : ''}</td>${done_ ? '' : '<td class="chk"></td>'}</tr>`).join('')).join('');
+  printHtml(`<h1>רשימת סחורה – ${esc(bname)}</h1>
+    <p>הוזמן ע״י ${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · ${GS[r.status][1]}${r.sent_at ? ' · נשלח ' + fmtTime(r.sent_at) : ''}</p>
+    ${r.note ? `<p>💬 ${esc(r.note)}</p>` : ''}
+    <table><thead><tr><th>מוצר</th><th>גודל</th><th>כמות</th><th>${done_ ? 'נשלח' : 'לוקט'}</th>${done_ ? '' : '<th>V</th>'}</tr></thead><tbody>${rows}</tbody></table>
+    <p class="sum">${all.length} שורות · ${all.reduce((s, i) => s + (i.qty || 0), 0)} יחידות${kg ? ` · כ-${Math.round(kg)} ק״ג` : ''}</p>
+    <div class="sign"><span>ליקט: __________</span><span>קיבל בסניף: __________</span><span>תאריך: __________</span></div>`);
+}
+function printHtml(html) {
+  document.getElementById('printarea')?.remove();
+  const el = document.createElement('div'); el.id = 'printarea'; el.dir = 'rtl'; el.innerHTML = html;
+  document.body.append(el);
+  document.body.classList.add('printing');
+  const clean = () => { el.remove(); document.body.classList.remove('printing'); window.removeEventListener('afterprint', clean); };
+  window.addEventListener('afterprint', clean);
+  setTimeout(() => window.print(), 50);
 }
 
 async function goodsDialog(id, br, map, done) {
@@ -1642,10 +1944,11 @@ async function goodsDialog(id, br, map, done) {
     sb.from('goods_request_items').select('*').eq('request_id', id)]);
   if (!r) return;
   const editable = r.status === 'open' || r.status === 'picking';
-  // קיבוץ לפי מוצר, גדלים מקטן לגדול – כך מלקטים מדף אחרי מדף
+  // קיבוץ לפי מוצר; השקים הכבדים ראשונים
   const groups = {};
   for (const i of items || []) (groups[i.name] ||= []).push(i);
-  const names_ = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'he'));
+  const heavy = n => Math.max(0, ...groups[n].map(i => weightKg(i.size, i.unit)));
+  const names_ = Object.keys(groups).sort((a, b) => heavy(b) - heavy(a) || a.localeCompare(b, 'he'));
   const lineHtml = i => `<div class="pickrow ${i.picked ? 'done' : ''} ${i.missing ? 'miss' : ''}" data-it="${i.id}">
     ${editable ? `<input type="checkbox" class="pk" id="pk-${i.id}" ${i.picked ? 'checked' : ''} aria-label="לוקט">` : `<span>${i.missing ? '✕' : i.picked ? '✓' : '·'}</span>`}
     <label for="pk-${i.id}" class="w">${esc(sizeLabel(i.size, i.unit) || '—')}</label>
@@ -1658,6 +1961,7 @@ async function goodsDialog(id, br, map, done) {
     <p class="muted" style="margin:0">${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · <span class="chip ${GS[r.status][0]}">${GS[r.status][1]}</span></p>
     ${r.note ? `<p style="margin:0">💬 ${esc(r.note)}</p>` : ''}
     <div class="picklist">${names_.map(n => `<div class="pgroup"><b>${esc(n)}</b>${sortBySize(groups[n]).map(lineHtml).join('')}</div>`).join('')}</div>
+    <button type="button" class="btn ghost block" id="gprint">🖨️ הדפסה / שמירה כ-PDF</button>
     ${editable ? '<button class="btn sun block" id="gsent">🚚 סיום ליקוט – נשלח לסניף</button>' : ''}
     ${r.status === 'sent' ? '<button class="btn block" id="ggot">✓ הסחורה התקבלה בסניף</button>' : ''}
     ${r.status === 'sent' ? `<p class="muted" style="margin:0">נשלח ע״י ${esc(nameOf(map, r.sent_by))} · ${fmtTime(r.sent_at)}</p>` : ''}
@@ -1665,6 +1969,7 @@ async function goodsDialog(id, br, map, done) {
     ${r.status === 'open' && (r.created_by === me.id || me.role === 'manager') ? '<button class="ghost danger" id="gdel">מחיקת הרשימה</button>' : ''}
   </div>`);
   d.addEventListener('close', done);
+  d.querySelector('#gprint').onclick = () => printGoods(r, items || [], names_, groups, br, map);
   const touch = () => r.status === 'open' && sb.from('goods_requests').update({ status: 'picking' }).eq('id', id).then(() => { r.status = 'picking'; });
   d.querySelectorAll('.pickrow').forEach(row => {
     const iid = +row.dataset.it, pk = row.querySelector('.pk'), pq = row.querySelector('.pq'), pm = row.querySelector('.pm');
@@ -1675,13 +1980,62 @@ async function goodsDialog(id, br, map, done) {
       if (m) { pk.checked = false; row.classList.remove('done'); } touch();
       await sb.from('goods_request_items').update({ missing: m, picked: false }).eq('id', iid); };
   });
-  const btn = (sel, fn) => { const b = d.querySelector(sel); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); d.close(); } catch {} }; };
+  const btn = (sel, fn) => { const b = d.querySelector(sel); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); d.close(); } catch { if (!b.hidden) b.disabled = false; } }; };
   btn('#gsent', async () => {
     const left = d.querySelectorAll('.pickrow:not(.done):not(.miss)').length;
     if (left && !d.querySelector('#gsent').dataset.sure) { const b = d.querySelector('#gsent'); b.dataset.sure = 1; b.disabled = false; b.textContent = `${left} פריטים לא סומנו. ללחוץ שוב לשליחה בכל זאת`; throw 0; }
-    const { error } = await sb.from('goods_requests').update({ status: 'sent' }).eq('id', id); toast(error ? 'הפעולה נכשלה' : 'סומן כנשלח לסניף 🚚');
+    // חוסרים: סומן "חסר", או לוקט פחות ממה שביקשו
+    const short = [];
+    d.querySelectorAll('.pickrow').forEach(row => { const it = items.find(x => x.id === +row.dataset.it);
+      const n = row.classList.contains('miss') ? it.qty : row.classList.contains('done') ? it.qty - Math.max(0, +row.querySelector('.pq').value || 0) : 0;
+      if (n > 0) short.push({ ...it, qty: n }); });
+    let dest = 'none';
+    if (short.length) { dest = await askShortDest(d, short); if (!dest) throw 0; }
+    const bname = br.find(b => b.id === r.branch_id)?.name || 'סניף';
+    if (dest === 'next') await shortToNextList(r, short, bname);
+    if (dest === 'supplier') {
+      const { error } = await sb.from('reports').insert(short.map(i => ({ kind: 'shortage', title: i.name, product_id: i.product_id, size: i.size, qty: i.qty,
+        quantity: [sizeLabel(i.size, i.unit), '× ' + i.qty].filter(Boolean).join(' '), details: 'חסר במחסן · ל' + bname, created_by: me.id })));
+      if (error) { toast('ההעברה להזמנה נכשלה'); throw 0; }
+    }
+    const { error } = await sb.from('goods_requests').update({ status: 'sent' }).eq('id', id);
+    toast(error ? 'הפעולה נכשלה' : dest === 'next' ? 'נשלח 🚚 החוסרים עברו לרשימה הבאה' : dest === 'supplier' ? 'נשלח 🚚 החוסרים עברו להזמנה מספק' : 'סומן כנשלח לסניף 🚚');
   });
   btn('#ggot', async () => { const { error } = await sb.from('goods_requests').update({ status: 'received' }).eq('id', id); toast(error ? 'הפעולה נכשלה' : 'הקבלה אושרה ✓'); });
   btn('#gdel', async () => { await sb.from('goods_requests').delete().eq('id', id); toast('הרשימה נמחקה'); });
 }
-const sortBySize = arr => [...arr].sort((a, b) => sizeKey(a.size ?? '') - sizeKey(b.size ?? ''));
+// חלון בחירה: לאן עוברים החוסרים. מחזיר 'next' / 'supplier' / 'none', או null בביטול
+function askShortDest(parent, short) {
+  return new Promise(res => {
+    const box = document.createElement('div');
+    box.className = 'shortbox';
+    box.innerHTML = `<b>חסרו ${short.length} ${short.length === 1 ? 'פריט' : 'פריטים'}:</b>
+      <ul>${short.map(i => `<li>${esc(i.name)}${i.size ? ' ' + esc(sizeLabel(i.size, i.unit)) : ''} × ${i.qty}</li>`).join('')}</ul>
+      <button type="button" class="btn block" data-d="next">📋 לרשימה הבאה של הסניף</button>
+      <button type="button" class="btn block" data-d="supplier">🛒 להזמנה מספק</button>
+      <button type="button" class="ghost" data-d="none">לשלוח בלי להעביר</button>
+      <button type="button" class="ghost" data-d="">ביטול</button>`;
+    const send = parent.querySelector('#gsent'); send.hidden = true; send.after(box); box.scrollIntoView({ block: 'nearest' });
+    box.onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return;
+      box.remove(); send.hidden = false; res(b.dataset.d || null); };
+  });
+}
+// מוסיף את החוסרים לרשימה הפתוחה הבאה של הסניף, או פותח רשימה חדשה
+async function shortToNextList(r, short, bname) {
+  let { data: next } = await sb.from('goods_requests').select('id').eq('status', 'open').neq('id', r.id)
+    .filter('branch_id', r.branch_id == null ? 'is' : 'eq', r.branch_id ?? null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!next) {
+    const { data, error } = await sb.from('goods_requests').insert({ branch_id: r.branch_id, created_by: me.id,
+      note: `השלמה: חסר במחסן ברשימה מ-${fmtTime(r.created_at)}` }).select('id').single();
+    if (error) { toast('יצירת הרשימה הבאה נכשלה'); throw 0; }
+    next = data;
+  }
+  const { data: have } = await sb.from('goods_request_items').select('id,name,size,qty').eq('request_id', next.id);
+  for (const i of short) {
+    const same = (have || []).find(h => h.name === i.name && (h.size || null) === (i.size || null));
+    const { error } = same ? await sb.from('goods_request_items').update({ qty: same.qty + i.qty }).eq('id', same.id)
+      : await sb.from('goods_request_items').insert({ request_id: next.id, product_id: i.product_id, name: i.name, unit: i.unit, size: i.size, qty: i.qty });
+    if (error) { toast('העברת החוסרים נכשלה'); throw 0; }
+  }
+}
+const sortBySize = arr => [...arr].sort((a, b) => sizeKey(b.size ?? '') - sizeKey(a.size ?? ''));
