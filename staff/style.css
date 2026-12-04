@@ -301,3 +301,7 @@ a{color:var(--brand-strong)}
 .suprow input{padding:8px}
 .catrow .catsup{grid-column:1/-1}
 .catrow small.catsup{margin-top:-4px}
+/* ----- מובייל: מטרות לחיצה של 44px לפחות ----- */
+.add{width:44px;height:44px}
+a.chip{min-height:40px}
+.kind{min-height:52px}
