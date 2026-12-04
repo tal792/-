@@ -1454,7 +1454,7 @@ function attendancePick(P, A, map, rows) {
     ${ppl.map(p => `<button type="button" class="btn ghost block" data-ap="${p.id}">${esc(p.full_name)}</button>`).join('')}</div>`);
   d.querySelectorAll('[data-ap]').forEach(b => b.onclick = async () => {
     const who = b.dataset.ap === 'all' ? ppl : ppl.filter(p => p.id === b.dataset.ap);
-    d.close(); printAttendance(P, A, who, await branches());
+    d.close(); printAttendance(P, A, who, branchCache || []);
   });
 }
 function printAttendance(P, A, ppl, br) {
@@ -1910,10 +1910,8 @@ async function viewGoods(view) {
 }
 
 // הדפסה / PDF של רשימת סחורה – הדפדפן מרנדר (עברית תקינה), "שמירה כ-PDF" בחלון ההדפסה
-async function printGoods(r, items, names_, groups, br, map) {
-  // רענון מצב הליקוט העדכני לפני הדפסה
-  const { data: fresh } = await sb.from('goods_request_items').select('*').eq('request_id', r.id);
-  if (fresh) { for (const k in groups) delete groups[k]; for (const i of fresh) (groups[i.name] ||= []).push(i); }
+// בלי await לפני ההדפסה: דפדפן בטלפון חוסם הדפסה שלא נובעת ישירות מלחיצה
+function printGoods(r, items, names_, groups, br, map) {
   const names = names_.filter(n => groups[n]).concat(Object.keys(groups).filter(n => !names_.includes(n)));
   const bname = br.find(b => b.id === r.branch_id)?.name || 'סניף';
   const done_ = r.status === 'sent' || r.status === 'received';
@@ -1936,7 +1934,8 @@ function printHtml(html) {
   document.body.classList.add('printing');
   const clean = () => { el.remove(); document.body.classList.remove('printing'); window.removeEventListener('afterprint', clean); };
   window.addEventListener('afterprint', clean);
-  setTimeout(() => window.print(), 50);
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());  // חלון פתוח חוסם הדפסה באייפון
+  try { window.print(); } catch { clean(); toast('ההדפסה לא נתמכת כאן. פתחו את האפליקציה בדפדפן Safari או Chrome ונסו שוב.'); }
 }
 
 async function goodsDialog(id, br, map, done) {
@@ -2051,7 +2050,7 @@ async function checkLeftStore() {
   try {
     const { data: open } = await sb.from('attendance').select('id, clock_in, branch_id').eq('user_id', me.id).is('clock_out', null).maybeSingle();
     if (!open) return;
-    const w = await whereAmI(false);  // רק אם כבר אושרה גישה למיקום – בלי לשאול שוב
+    const w = await whereAmI(true);  // באייפון ההרשאה לא נשמרת, לכן מבקשים מיקום כשהעובד במשמרת
     if (!w.far || w.far.dist < w.far.radius_m + 100) return;  // 100 מ׳ מרווח לסטיית GPS
     const d = openDialog(`<div class="card" style="text-align:center">
       <div style="font-size:2.6rem">🚪</div>
