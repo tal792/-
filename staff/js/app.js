@@ -1481,7 +1481,7 @@ function printAttendance(P, A, ppl, br) {
       <div class="sign"><span>חתימת העובד: __________</span><span>תאריך הגשה: __________</span></div>
       <div class="sign"><span>אישור מנהל: __________</span><span>תאריך אישור: __________</span></div></section>`;
   };
-  printHtml(ppl.map(page).join(''));
+  printHtml(ppl.map(page).join(''), `נוכחות ${P.label}`);
 }
 
 // ---------- ייצוא שעות לאקסל (CSV עם עברית) ----------
@@ -1925,9 +1925,10 @@ function printGoods(r, items, names_, groups, br, map) {
     ${r.note ? `<p>💬 ${esc(r.note)}</p>` : ''}
     <table><thead><tr><th>מוצר</th><th>גודל</th><th>כמות</th><th>${done_ ? 'נשלח' : 'לוקט'}</th>${done_ ? '' : '<th>V</th>'}</tr></thead><tbody>${rows}</tbody></table>
     <p class="sum">${all.length} שורות · ${all.reduce((s, i) => s + (i.qty || 0), 0)} יחידות${kg ? ` · כ-${Math.round(kg)} ק״ג` : ''}</p>
-    <div class="sign"><span>ליקט: __________</span><span>קיבל בסניף: __________</span><span>תאריך: __________</span></div>`);
+    <div class="sign"><span>ליקט: __________</span><span>קיבל בסניף: __________</span><span>תאריך: __________</span></div>`, `רשימת סחורה ${bname}`);
 }
-function printHtml(html) {
+function printHtml(html, title = 'פידבק') {
+  if (isIOS() && isStandalone()) return pdfShare(html, title);  // באפליקציה מותקנת באייפון אין הדפסה רגילה
   document.getElementById('printarea')?.remove();
   const el = document.createElement('div'); el.id = 'printarea'; el.dir = 'rtl'; el.innerHTML = html;
   document.body.append(el);
@@ -2066,4 +2067,46 @@ async function checkLeftStore() {
     };
     d.querySelector('#lsstay').onclick = () => { try { sessionStorage.setItem('left-snooze', Date.now() + 30 * 60000); } catch {} d.close(); };
   } finally { leftCheckBusy = false; }
+}
+
+// ---------- אייפון: יצירת PDF ושיתוף (הדפסה / שמירה / וואטסאפ מתפריט השיתוף) ----------
+const loadScript = src => new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res();
+  const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = rej; document.head.append(e); });
+async function pdfShare(html, title) {
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  toast('מכין PDF…');
+  try {
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    const box = document.createElement('div'); box.id = 'pdfarea'; box.dir = 'rtl'; box.innerHTML = html;
+    document.body.append(box);
+    const pages = box.querySelectorAll('.sheet').length ? [...box.querySelectorAll('.sheet')] : [box];
+    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, H = 297, M = 10, cw = W - 2 * M, ch = H - 2 * M;
+    let first = true;
+    for (const pg of pages) {
+      const c = await html2canvas(pg, { scale: 2, backgroundColor: '#ffffff' });
+      const pxPerMm = c.width / cw, sliceH = Math.floor(ch * pxPerMm);
+      for (let y = 0; y < c.height; y += sliceH) {   // דף ארוך מתחלק לכמה עמודי A4
+        const part = document.createElement('canvas'); part.width = c.width; part.height = Math.min(sliceH, c.height - y);
+        part.getContext('2d').drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
+        if (!first) pdf.addPage(); first = false;
+        pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', M, M, cw, part.height / pxPerMm);
+      }
+    }
+    box.remove();
+    const name = (title || 'פידבק').replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
+    const file = new File([pdf.output('blob')], name, { type: 'application/pdf' });
+    // השיתוף חייב לצאת מלחיצה, לכן חלון קצר עם כפתור
+    const d = openDialog(`<div class="card" style="text-align:center"><div style="font-size:2.4rem">📄</div><h2>ה-PDF מוכן</h2>
+      <p class="muted" style="margin:0">בתפריט השיתוף בוחרים "הדפסה", "שמירה בקבצים" או וואטסאפ.</p>
+      <button class="btn sun block" id="pdfgo">📤 הדפסה / שיתוף</button><button class="ghost" data-close>סגירה</button></div>`);
+    d.querySelector('#pdfgo').onclick = async () => {
+      try {
+        if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: name });
+        else location.href = URL.createObjectURL(file);
+        d.close();
+      } catch (e) { if (e?.name !== 'AbortError') toast('השיתוף נכשל. נסו שוב.'); }
+    };
+  } catch { document.getElementById('pdfarea')?.remove(); toast('יצירת ה-PDF נכשלה. בדקו חיבור לאינטרנט ונסו שוב.'); }
 }
