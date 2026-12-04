@@ -193,3 +193,9 @@ details.card summary{cursor:pointer;list-style-position:inside}
 .pickrow .pq{padding:6px;text-align:center}
 .pickrow.done .w{text-decoration:line-through;color:var(--ok)}
 .pickrow.miss .w{color:var(--bad)}
+/* ----- ספקים ----- */
+.supblock{display:grid;gap:4px;padding:10px 0;border-top:2px solid var(--line)}
+.suprow{display:grid;grid-template-columns:1.4fr 1fr auto;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}
+.suprow input{padding:8px}
+.catrow .catsup{grid-column:1/-1}
+.catrow small.catsup{margin-top:-4px}

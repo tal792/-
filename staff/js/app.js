@@ -1447,7 +1447,7 @@ function groupShortages(rows, prods) {
   for (const r of rows) {
     const p = prods.find(x => x.id === r.product_id);
     const key = p ? 'p' + p.id : 't' + r.title;
-    const g = groups[key] ||= { name: p?.name || r.title, unit: p?.unit, lines: {} };
+    const g = groups[key] ||= { name: p?.name || r.title, unit: p?.unit, supplier_id: p?.supplier_id || null, lines: {} };
     const sk = r.size || (r.product_id ? '' : r.quantity || '');
     const l = g.lines[sk] ||= { size: r.size, legacy: !r.product_id ? r.quantity : null, qty: 0, ids: [], who: new Set() };
     l.qty += r.qty || 0; l.ids.push(r.id); l.who.add(r.created_by);
@@ -1459,7 +1459,9 @@ const lineText = (g, l) => [l.size ? sizeLabel(l.size, g.unit) : l.legacy, l.qty
 
 async function viewOrders(view) {
   view.innerHTML = '<section class="card"><p class="muted">טוען…</p></section>';
-  const [map, prods, { data }] = await Promise.all([names(), products(true),
+  const [map, prods, sups, sbr, { data }] = await Promise.all([names(), products(true),
+    sb.from('suppliers').select('*').eq('active', true).order('name').then(r => r.data || []),
+    sb.from('supplier_brands').select('*').then(r => r.data || []),
     sb.from('reports').select('*').eq('kind', 'shortage').or('status.eq.open,handled_at.gte."' + new Date(Date.now() - 14 * 864e5).toISOString() + '"')
       .order('created_at', { ascending: false })]);
   if (currentRoute() !== 'orders') return;
@@ -1468,17 +1470,35 @@ async function viewOrders(view) {
   const ordered = groupShortages(all.filter(r => r.status === 'open' && r.ordered_at), prods);
   const done = groupShortages(all.filter(r => r.status === 'handled'), prods);
   const nItems = gs => gs.reduce((t, g) => t + g.lines.length, 0);
+  const supMap = {}; toOrder.forEach(g => (supMap[g.supplier_id || ''] ||= []).push(g));
+  const bySup = Object.entries(supMap).sort(([a], [b]) => (a === '') - (b === '') || (sups.find(x => x.id == a)?.name || '').localeCompare(sups.find(x => x.id == b)?.name || '', 'he'));
+  const brands = Object.entries(prods.reduce((m, p) => (p.brand && (m[p.brand] = (m[p.brand] || 0) + 1), m), {})).sort((a, b) => a[0].localeCompare(b[0], 'he'));
+  const supOpts = sel => `<option value="">ללא ספק</option>` + sups.map(x => `<option value="${x.id}" ${sel == x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   const groupCard = (g, btns) => `<div class="pgroup"><div class="row"><b>${esc(g.name)}</b>${g.lines.length > 1 ? `<span class="chip ok">${g.lines.length} ${g.unit === 'size' ? 'מידות' : 'גדלים'}</span>` : ''}</div>
     ${g.lines.map(l => `<div class="wrow"><span class="w">${esc(lineText(g, l))}</span>
       <span class="muted" style="font-size:.8rem">${[...l.who].map(id => esc(nameOf(map, id))).join(', ')}</span>${btns(l.ids.join(','))}</div>`).join('')}</div>`;
   view.innerHTML = goodsTabs('orders') + `
-  <section class="card"><div class="row"><h2>🛒 להזמין (${nItems(toOrder)})</h2>${toOrder.length ? '<button class="btn sun" id="share">📤 שליחה לספק</button>' : ''}</div>
-    ${toOrder.length ? toOrder.map(g => groupCard(g, ids => `<button class="ghost" data-ord="${ids}">הוזמן ✓</button>`)).join('') : '<p class="muted">אין חוסרים פתוחים 🎉</p>'}</section>
+  <section class="card"><h2>🛒 להזמין (${nItems(toOrder)})</h2>
+    ${toOrder.length ? bySup.map(([sid, gs]) => { const sp = sups.find(x => x.id == sid);
+      return `<div class="supblock"><div class="row"><div><b>🏷️ ${sp ? esc(sp.name) : 'ללא ספק'}</b>${sp?.phone ? `<br><small class="muted" dir="ltr">${esc(sp.phone)}</small>` : ''}</div>
+        <button class="btn sun" data-share="${sid}">📤 שליחה${sp ? ' ל' + esc(sp.name) : ''}</button></div>
+        ${gs.map(g => groupCard(g, ids => `<button class="ghost" data-ord="${ids}">הוזמן ✓</button>`)).join('')}</div>`; }).join('')
+      : '<p class="muted">אין חוסרים פתוחים 🎉</p>'}</section>
   ${ordered.length ? `<section class="card"><h2>הוזמן – ממתין להגעה (${nItems(ordered)})</h2>${ordered.map(g => groupCard(g,
       ids => `<span class="btns"><button class="ghost" data-got="${ids}">התקבל</button><button class="ghost danger" data-undo="${ids}" aria-label="ביטול הזמנה">↺</button></span>`)).join('')}</section>` : ''}
   <form class="card" id="of"><h2>הוספה לרשימה</h2><div id="opick"></div><button class="btn block">שמירה ברשימת ההזמנה</button></form>
   ${done.length ? `<details class="card"><summary><h2 style="display:inline">התקבל ב-14 הימים האחרונים (${nItems(done)})</h2></summary>
       ${done.map(g => groupCard(g, () => '<span class="chip ok">התקבל</span>')).join('')}</details>` : ''}
+  <details class="card" id="suppliers"><summary><h2 style="display:inline">🏷️ ספקים (${sups.length})</h2></summary>
+    ${sups.map(x => `<div class="suprow"><input id="sn-${x.id}" value="${esc(x.name)}" aria-label="שם ספק"><input id="sp-${x.id}" value="${esc(x.phone)}" type="tel" dir="ltr" placeholder="טלפון" aria-label="טלפון">
+      <button type="button" class="ghost danger" data-supdel="${x.id}">הסרה</button></div>`).join('')}
+    <div class="suprow"><input id="sn-new" placeholder="ספק חדש" aria-label="שם ספק חדש"><input id="sp-new" type="tel" dir="ltr" placeholder="050-0000000" aria-label="טלפון"><span></span></div>
+    <button type="button" class="btn" id="savesup">שמירת ספקים</button>
+    ${sups.length ? `<h3 style="margin-top:8px">שיוך ספק לפי מותג</h3><p class="muted" style="margin:0">בחירת ספק למותג משייכת אליו את כל מוצרי המותג, וגם מוצרים חדשים שיגיעו מהאתר.</p>
+    <div class="tablewrap"><table class="grid7"><thead><tr><th>מותג</th><th>מוצרים</th><th>ספק</th></tr></thead><tbody>
+      ${brands.map(([b, n]) => `<tr><td>${esc(b)}</td><td>${n}</td><td><select data-brand="${esc(b)}" aria-label="ספק עבור ${esc(b)}">${supOpts(sbr.find(x => x.brand === b)?.supplier_id)}</select></td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="muted" style="margin:0">הוסיפו ספק כדי לשייך אליו מותגים.</p>'}
+  </details>
   <details class="card" id="catalog"><summary><h2 style="display:inline">קטלוג מוצרים וגדלים (${prods.length})</h2></summary>
     <div class="row"><input id="catq" placeholder="🔍 חיפוש מוצר לעריכה" style="flex:1"><button type="button" class="ghost" id="sync">🔄 עדכון מהאתר</button></div>
     <p class="muted" style="margin:0">הגדלים מופרדים בפסיק, למשל: 1, 3, 15, 20 או S, M, L. "עדכון מהאתר" מושך את כל המוצרים והגדלים מאתר החנות.</p>
@@ -1507,7 +1527,8 @@ async function viewOrders(view) {
   const catRow = p => `<div class="catrow" data-pid="${p.id}"><input id="pn-${p.id}" value="${esc(p.name)}" aria-label="שם מוצר">
       <select id="pu-${p.id}" aria-label="יחידה">${Object.entries(UNITS).map(([k, l]) => `<option value="${k}" ${p.unit === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <input id="ps-${p.id}" value="${esc(sortSizes(p.sizes).join(', '))}" aria-label="גדלים" dir="ltr">
-      <button type="button" class="ghost danger" data-del="${p.id}">הסרה</button></div>`;
+      <button type="button" class="ghost danger" data-del="${p.id}">הסרה</button>
+      <select id="psup-${p.id}" class="catsup" aria-label="ספק">${supOpts(p.supplier_id)}</select>${p.brand ? `<small class="muted catsup">מותג: ${esc(p.brand)}</small>` : ''}</div>`;
   let shown = [];
   const paintCat = () => {
     const q = view.querySelector('#catq').value.trim();
@@ -1528,21 +1549,45 @@ async function viewOrders(view) {
     e.target.disabled = true;
     const v = id => view.querySelector('#' + id)?.value.trim() || '';
     for (const p of shown) {
-      const row = { name: v('pn-' + p.id) || p.name, unit: v('pu-' + p.id), sizes: splitSizes(v('ps-' + p.id)) };
-      if (row.name !== p.name || row.unit !== p.unit || row.sizes.join() !== sortSizes(p.sizes).join())
+      const row = { name: v('pn-' + p.id) || p.name, unit: v('pu-' + p.id), sizes: splitSizes(v('ps-' + p.id)), supplier_id: +v('psup-' + p.id) || null };
+      if (row.name !== p.name || row.unit !== p.unit || row.sizes.join() !== sortSizes(p.sizes).join() || row.supplier_id !== (p.supplier_id || null))
         await sb.from('products').update(row).eq('id', p.id);
     }
     if (v('pn-new')) await sb.from('products').insert({ name: v('pn-new'), unit: v('pu-new'), sizes: splitSizes(v('ps-new')), created_by: me.id });
     toast('הקטלוג נשמר'); viewOrders(view);
   };
-  const share = view.querySelector('#share');
-  if (share) share.onclick = async () => {
-    const text = 'שלום, אשמח להזמין:\n\n' + toOrder.map(g => `*${g.name}*\n` + g.lines.map(l => `• ${lineText(g, l)}`).join('\n')).join('\n\n')
+  view.querySelectorAll('[data-share]').forEach(b => b.onclick = async () => {
+    const sid = b.dataset.share, sp = sups.find(x => x.id == sid), gs = supMap[sid] || [];
+    const text = `שלום${sp ? ' ' + sp.name : ''}, אשמח להזמין:\n\n` + gs.map(g => `*${g.name}*\n` + g.lines.map(l => `• ${lineText(g, l)}`).join('\n')).join('\n\n')
       + '\n\nתודה, פידבק – ממלכת החיות';
+    const digits = (sp?.phone || '').replace(/\D/g, ''), intl = digits.startsWith('0') ? '972' + digits.slice(1) : digits;
+    if (intl) { location.href = `https://wa.me/${intl}?text=${encodeURIComponent(text)}`; return; }
     try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e?.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text); toast('הרשימה הועתקה. אפשר להדביק בוואטסאפ לספק.'); }
     catch { location.href = 'https://wa.me/?text=' + encodeURIComponent(text); }
+  });
+  view.querySelector('#savesup').onclick = async e => {
+    e.target.disabled = true;
+    const v = id => view.querySelector('#' + id)?.value.trim() || '';
+    for (const x of sups) if (v('sn-' + x.id) !== x.name || v('sp-' + x.id) !== (x.phone || ''))
+      await sb.from('suppliers').update({ name: v('sn-' + x.id) || x.name, phone: v('sp-' + x.id) || null }).eq('id', x.id);
+    if (v('sn-new')) await sb.from('suppliers').insert({ name: v('sn-new'), phone: v('sp-new') || null });
+    toast('הספקים נשמרו'); viewOrders(view);
   };
+  view.querySelectorAll('[data-supdel]').forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'לאשר?'; return; }
+    await sb.from('suppliers').update({ active: false }).eq('id', b.dataset.supdel);
+    await sb.from('products').update({ supplier_id: null }).eq('supplier_id', b.dataset.supdel);
+    await sb.from('supplier_brands').delete().eq('supplier_id', b.dataset.supdel);
+    toast('הספק הוסר'); viewOrders(view);
+  });
+  view.querySelectorAll('[data-brand]').forEach(sel => sel.onchange = async () => {
+    const brand = sel.dataset.brand, sid = +sel.value || null;
+    const r1 = sid ? await sb.from('supplier_brands').upsert({ brand, supplier_id: sid }) : await sb.from('supplier_brands').delete().eq('brand', brand);
+    const r2 = await sb.from('products').update({ supplier_id: sid }).eq('brand', brand);
+    productsCache = null;
+    toast(r1.error || r2.error ? 'השמירה נכשלה' : sid ? `כל מוצרי ${brand} שויכו לספק` : `השיוך של ${brand} הוסר`);
+  });
 }
 
 // ================= רשימות סחורה מהמחסן =================

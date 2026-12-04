@@ -51,7 +51,8 @@ Deno.serve(async (req) => {
     } else if (key === "מידות" || key === "גודל כלב") { unit = "size"; sizes = attrs[key]; }
     else if (key) { unit = "variant"; sizes = attrs[key]; }
     const category = (p.categories ?? []).map((c: { name: string }) => unescape(c.name)).filter((c: string) => c !== "חנות").join(" | ") || null;
-    rows.set(name, { shop_id: p.id, name, unit, sizes: [...new Set(sizes)], category, active: true });
+    const brand = (p.brands ?? []).map((b: { name: string }) => unescape(b.name))[0] || null;
+    rows.set(name, { shop_id: p.id, name, unit, sizes: [...new Set(sizes)], category, brand, active: true });
   }
 
   const list = [...rows.values()];
@@ -59,6 +60,7 @@ Deno.serve(async (req) => {
     const { error } = await db.from("products").upsert(list.slice(i, i + 200), { onConflict: "name" });
     if (error) return json({ error: error.message }, 500);
   }
+  await db.rpc("apply_brand_suppliers");
   await db.from("activity_log").insert({ actor_id: user?.id ?? null, action: "products.synced", entity: "products", details: { title: `${list.length} מוצרים` } });
   return json({ synced: list.length });
 });
