@@ -25,7 +25,7 @@ const checkVersion = async () => {
   } catch {}
 };
 checkVersion();
-document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkVersion());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkVersion(); if (me) checkLeftStore(); } });
 setInterval(checkVersion, 5 * 60000);
 
 // ---------- התקנה למסך הבית ----------
@@ -91,6 +91,7 @@ async function onSession(session) {
   me = data;
   renderShell();
   startLive();
+  checkLeftStore();
   pushOnboarding();
 }
 
@@ -2039,3 +2040,31 @@ async function shortToNextList(r, short, bname) {
   }
 }
 const sortBySize = arr => [...arr].sort((a, b) => sizeKey(b.size ?? '') - sizeKey(a.size ?? ''));
+
+// ---------- יצא מהחנות בלי לדווח יציאה ממשמרת ----------
+// נבדק כשהאפליקציה נפתחת או חוזרת למסך (מעקב מיקום ברקע חסום ע"י אפל וגוגל)
+let leftCheckBusy = false;
+async function checkLeftStore() {
+  if (leftCheckBusy || document.querySelector('dialog[open]')) return;
+  try { if (+sessionStorage.getItem('left-snooze') > Date.now()) return; } catch {}
+  leftCheckBusy = true;
+  try {
+    const { data: open } = await sb.from('attendance').select('id, clock_in, branch_id').eq('user_id', me.id).is('clock_out', null).maybeSingle();
+    if (!open) return;
+    const w = await whereAmI(false);  // רק אם כבר אושרה גישה למיקום – בלי לשאול שוב
+    if (!w.far || w.far.dist < w.far.radius_m + 100) return;  // 100 מ׳ מרווח לסטיית GPS
+    const d = openDialog(`<div class="card" style="text-align:center">
+      <div style="font-size:2.6rem">🚪</div>
+      <h2>יצאת מהחנות ולא עשית יציאה ממשמרת</h2>
+      <p style="margin:0">את/ה במשמרת מ-${hm(open.clock_in)} (${fmtDur(minsSince(open.clock_in))}), ונמצא/ת במרחק ${w.far.dist >= 1000 ? (w.far.dist / 1000).toFixed(1) + ' ק״מ' : w.far.dist + ' מ׳'} מהסניף.</p>
+      <button class="btn sun block" id="lsout">יציאה ממשמרת עכשיו</button>
+      <button class="ghost" id="lsstay">אני עדיין במשמרת</button></div>`);
+    d.querySelector('#lsout').onclick = async e => {
+      e.target.disabled = true;
+      const { error } = await sb.from('attendance').update({ clock_out: new Date().toISOString() }).eq('id', open.id);
+      d.close(); toast(error ? 'הפעולה נכשלה. נסו מהמסך הראשי.' : `יציאה נרשמה. משמרת של ${fmtDur(minsSince(open.clock_in))}`);
+      if (currentRoute() === 'home') renderView();
+    };
+    d.querySelector('#lsstay').onclick = () => { try { sessionStorage.setItem('left-snooze', Date.now() + 30 * 60000); } catch {} d.close(); };
+  } finally { leftCheckBusy = false; }
+}
