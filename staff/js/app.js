@@ -208,7 +208,7 @@ async function viewHome(view) {
   renderClock(document.getElementById('clock'));
   pushCard(document.getElementById('clock'));
   if (me.role === 'lead') leadHome(view);
-  if (me.role !== 'manager') return renderTodayTasks(document.getElementById('mytasks'));
+  if (me.role !== 'manager') { myHome(view); return renderTodayTasks(document.getElementById('mytasks'), { title: '✅ מה עושים היום' }); }
   await managerSummary(view);
   await managerLive(view);
   const { data } = await sb.from('activity_log').select('action, created_at, details, actor:profiles(full_name)')
@@ -2235,4 +2235,50 @@ async function leadHome(view) {
     const { error } = await sb.from('reports').update({ status: 'handled' }).eq('id', b.dataset.handle);
     toast(error ? 'הפעולה נכשלה' : 'הדיווח סומן כמטופל'); renderView();
   };
+}
+
+// ---------- האזור האישי של העובד: היום שלי, הנתונים שלי, הודעה אחרונה ----------
+async function myHome(view) {
+  const today = todayIL(), wk = weekStartOf(today), month = today.slice(0, 8) + '01';
+  const [shifts, map, { data: mine }, { data: done }, { data: att }, { data: msg }] = await Promise.all([
+    shiftTypes(), names(),
+    sb.from('assignments').select('*').eq('user_id', me.id).gte('day', today).order('day').limit(5),
+    sb.from('tasks').select('id', { count: 'exact', head: false }).eq('done_by', me.id).gte('task_date', wk),
+    sb.from('attendance').select('clock_in, clock_out').eq('user_id', me.id).gte('clock_in', new Date(Math.min(new Date(month + 'T00:00:00'), new Date(wk + 'T00:00:00'))).toISOString()),
+    sb.from('messages').select('*').order('created_at', { ascending: false }).limit(1),
+  ]);
+  if (currentRoute() !== 'home') return;
+  const stOf = id => shifts.find(x => x.id === id);
+  const sorted = (mine || []).map(a => ({ a, st: effSt(a, stOf(a.shift_type_id)) })).filter(x => x.st)
+    .sort((x, y) => x.a.day.localeCompare(y.a.day) || x.st.start_time.localeCompare(y.st.start_time));
+  const todays = sorted.filter(x => x.a.day === today), next = sorted.find(x => x.a.day > today);
+  // עם מי אני היום (רק שמות של מי שחופף למשמרת שלי)
+  let mates = [];
+  if (todays.length) {
+    const { data: all } = await sb.from('assignments').select('*').eq('day', today).neq('user_id', me.id);
+    mates = [...new Set((all || []).filter(m => todays.some(t => overlaps(effSt(m, stOf(m.shift_type_id)), t.st))).map(m => nameOf(map, m.user_id)))];
+  }
+  const hrs = (rows, from) => rows.filter(r => new Date(r.clock_in) >= from).reduce((t, r) => t + ((r.clock_out ? new Date(r.clock_out) : new Date()) - new Date(r.clock_in)) / 3600e3, 0);
+  const A = att || [];
+  const shiftsWeek = A.filter(r => new Date(r.clock_in) >= new Date(wk + 'T00:00:00')).length;
+  const when = d => d === addDays(today, 1) ? 'מחר' : dayLabel(d);
+  const clock = document.getElementById('clock');
+  if (!clock) return;
+  clock.insertAdjacentHTML('afterend', `<section class="card myday">
+    <h2>📅 היום שלי</h2>
+    ${todays.length ? todays.map(x => `<p class="big">משמרת ${esc(x.st.name)} <b>${hrsLabel(x.st)}</b></p>`).join('')
+      + `<p class="muted" style="margin:0">${mates.length ? '👥 איתך היום: <b>' + mates.map(esc).join(', ') + '</b>' : '👤 את/ה לבד במשמרת היום'}</p>`
+      : `<p class="big">אין לך משמרת היום 😊</p>`}
+    ${next ? `<p class="muted" style="margin:0">המשמרת הבאה: <b>${when(next.a.day)} · ${hrsLabel(next.st)}</b></p>` : (!todays.length ? '<p class="muted" style="margin:0">עוד לא פורסם סידור עם משמרות בשבילך</p>' : '')}
+    <a class="linkbtn" href="#shifts">כל המשמרות שלי ←</a></section>`);
+  const tasksBox = document.getElementById('mytasks');
+  tasksBox?.insertAdjacentHTML('afterend', `
+    <section class="card"><h2>⭐ הנתונים שלי</h2><div class="kpis">
+      <div class="kpi"><b>${(done || []).length}</b><span>משימות שביצעתי השבוע</span></div>
+      <div class="kpi"><b>${shiftsWeek}</b><span>משמרות שעשיתי השבוע</span></div>
+      <div class="kpi"><b>${fmtH(hrs(A, new Date(month + 'T00:00:00')))}</b><span>שעות החודש</span></div></div></section>
+    ${msg?.[0] ? `<a class="card msgcard" href="#messages"><h2>💬 הודעה אחרונה</h2><p style="margin:0;white-space:pre-line">${esc(msg[0].body)}</p>
+      <span class="muted" style="font-size:.85rem">${esc(nameOf(map, msg[0].sender_id))} · ${fmtTime(msg[0].created_at)}</span></a>` : ''}`);
+  // הגדרות חד-פעמיות (התראות, התקנה) – בסוף המסך, כדי שהעיקר יהיה למעלה
+  [document.getElementById('pushcard'), document.getElementById('install')?.closest('.card')].forEach(el => el && view.append(el));
 }

@@ -331,3 +331,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
 .grid2>*,.hours>*,form>*,.card>*,label{min-width:0}
 dialog{overflow-x:hidden}
 dialog .card{max-width:100%;overflow-x:hidden}
+/* ----- האזור האישי של העובד ----- */
+.myday .big{font-size:1.15rem;margin:0}
+.myday .big b{font-family:var(--display)}
+.msgcard{text-decoration:none;color:inherit}
