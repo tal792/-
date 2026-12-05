@@ -188,6 +188,7 @@ const ACTIONS = {
   'shift.in': 'נכנס/ה למשמרת', 'shift.out': 'יצא/ה ממשמרת',
   'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
   'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
+  'leave.requested': 'ביקש/ה חופש/מחלה', 'leave.approved': 'אישר/ה חופש/מחלה', 'leave.rejected': 'דחה/תה בקשת חופש',
   'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף', 'day.closed': 'סגר/ה את הסניף',
 };
 
@@ -853,7 +854,7 @@ let liveTimer = null;
 function startLive() {
   sb.removeAllChannels();
   const ch = sb.channel('live');
-  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items'].forEach(table =>
+  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
   ch.subscribe();
 }
@@ -886,14 +887,17 @@ const fmtH = h => (Math.round(h * 10) / 10).toString();
 const shiftLabel = st => `${st.name} \u2066${st.start_time.slice(0, 5)}–${st.end_time.slice(0, 5)}\u2069`;
 
 // האם העובד יכול לעבוד במשמרת לפי האילוצים שהגיש
+const LEAVE = { vacation: ['🏖️', 'חופש'], sick: ['🤒', 'מחלה'], personal: ['🙋', 'יום אישי'], reserve: ['🪖', 'מילואים'], other: ['📅', 'היעדרות'] };
+const leaveDates = l => l.end_date > l.start_date ? `${dayLabel(l.start_date)} – ${dayLabel(l.end_date)}` : dayLabel(l.start_date);
 function availOf(av, st) {
+  if (av?.leave) return { ok: false, label: LEAVE[av.leave][0] + ' ' + LEAVE[av.leave][1], cls: 'bad' };
   if (!av) return { ok: true, label: 'לא הגיש', cls: 'brand', unknown: true };
   if (av.status === 'cant') return { ok: false, label: 'לא יכול/ה', cls: 'bad' };
   if (av.status === 'partial') return av.allowed.includes(st.id)
     ? { ok: true, label: 'יכול/ה', cls: 'ok' } : { ok: false, label: 'רק במשמרת אחרת', cls: 'bad' };
   return { ok: true, label: 'יכול/ה', cls: 'ok' };
 }
-const availText = (av, shifts) => !av ? '?' : av.status === 'cant' ? '✕' : av.status === 'all' ? '✓'
+const availText = (av, shifts) => av?.leave ? LEAVE[av.leave][0] : !av ? '?' : av.status === 'cant' ? '✕' : av.status === 'all' ? '✓'
   : av.allowed.map(id => shifts.find(s => s.id === id)?.name || '').join('/');
 
 // שעות בפועל מתוך דיווחי הנוכחות
@@ -918,6 +922,12 @@ async function loadWeek(week) {
     sb.from('schedule_weeks').select('*').eq('week_start', week).maybeSingle().then(r => r.data),
     sb.from('attendance').select('user_id, clock_in, clock_out').gte('clock_in', from.toISOString()).then(r => r.data || []),
   ]);
+  // חופש/מחלה שאושרו גוברים על האילוצים
+  const { data: leaves } = await sb.from('leave_requests').select('*').eq('status', 'approved').lte('start_date', end).gte('end_date', week);
+  for (const l of leaves || []) for (let d = l.start_date > week ? l.start_date : week; d <= l.end_date && d <= end; d = addDays(d, 1)) {
+    const i = avail.findIndex(v => v.user_id === l.user_id && v.day === d), row = { user_id: l.user_id, day: d, status: 'cant', allowed: [], leave: l.kind };
+    if (i >= 0) avail[i] = row; else avail.push(row);
+  }
   return { week, end, shifts, map, staffing, asg, avail, subs, wk, att, monthStart, weekStartDt,
     days: [...Array(7)].map((_, i) => addDays(week, i)) };
 }
@@ -956,7 +966,8 @@ async function viewSchedule(view) {
   schedWeek ||= addDays(weekStartOf(todayIL()), 7);
   view.innerHTML = '<section class="card"><p class="muted">טוען את הסידור…</p></section>';
   const W = await loadWeek(schedWeek);
-  const [{ data: swaps }] = await Promise.all([
+  const [{ data: leavesP }, { data: swaps }] = await Promise.all([
+    sb.from('leave_requests').select('*').eq('status', 'pending').order('start_date'),
     sb.from('swap_requests').select('*, a:assignments(day, shift_type_id)').eq('status', 'pending').order('created_at')]);
   if (currentRoute() !== 'schedule') return;
   const { issues, bad } = findIssues(W);
@@ -977,6 +988,10 @@ async function viewSchedule(view) {
     <div class="actions"><button class="btn sun" id="auto">✨ הצעת שיבוץ אוטומטית</button><button class="btn" id="pub">${published ? 'פרסום מחדש' : 'פרסום לעובדים'}</button></div>
     <p class="muted" style="margin:0">אילוצים הוגשו: ${W.subs.length} מתוך ${emps.length} עובדים</p>
   </section>
+  ${leavesP?.length ? `<section class="card"><h2>🏖️ בקשות חופש ומחלה (${leavesP.length})</h2><div class="list">${leavesP.map(l => `<div class="item" style="cursor:default">
+      <span class="avatar">${LEAVE[l.kind][0]}</span><span class="who"><b>${esc(nameOf(W.map, l.user_id))} · ${LEAVE[l.kind][1]}</b>
+      <span>${leaveDates(l)}${l.note ? ' · ' + esc(l.note) : ''}${l.photo_path ? ' · 📎 אישור מצורף' : ''}</span></span>
+      <button class="ghost" data-leave="${l.id}" data-ok="1">אישור</button><button class="ghost danger" data-leave="${l.id}" data-ok="0">דחייה</button></div>`).join('')}</div></section>` : ''}
   ${swaps?.length ? `<section class="card"><h2>בקשות החלפה</h2><div class="list">${swaps.map(r => {
       const st = W.shifts.find(s => s.id === r.a?.shift_type_id);
       return `<div class="item" style="cursor:default"><span class="who"><b>${esc(nameOf(W.map, r.requester_id))} ← ${esc(nameOf(W.map, r.target_id))}</b>
@@ -1043,6 +1058,12 @@ async function viewSchedule(view) {
     if (ed) return slotDialog(W, W.asg.find(a => a.id == ed.dataset.edit), () => viewSchedule(view));
     if (add) assignDialog(W, add.dataset.day, W.shifts.find(s => s.id == add.dataset.st), people, planned, () => viewSchedule(view));
   };
+  view.querySelectorAll('[data-leave]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const ok = b.dataset.ok === '1';
+    const { error } = await sb.from('leave_requests').update({ status: ok ? 'approved' : 'rejected' }).eq('id', b.dataset.leave);
+    toast(error ? 'הפעולה נכשלה' : ok ? 'אושר. הימים מסומנים בסידור כ"לא זמין"' : 'הבקשה נדחתה'); viewSchedule(view);
+  });
   view.querySelectorAll('[data-swap]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     const { error } = await sb.rpc('decide_swap', { p_id: +b.dataset.swap, p_approve: b.dataset.ok === '1' });
@@ -1157,7 +1178,9 @@ function slotDialog(W, a, done) {
 // ---------- משמרות – עובד ----------
 async function viewShifts(view) {
   view.innerHTML = '<section class="card"><p class="muted">טוען…</p></section>';
-  const today = todayIL(), next = addDays(weekStartOf(today), 7);
+  // אילוצים לשבוע הבא פתוחים עד יום שלישי (כולל); אחרי זה – לשבוע שאחריו
+  const today = todayIL(), nextWk = addDays(weekStartOf(today), 7);
+  const next = today <= addDays(nextWk, -5) ? nextWk : addDays(nextWk, 7), deadline = addDays(next, -5);
   const [shifts, map, { data: mine }, { data: myAvail }, { data: mySub }, { data: swaps }, { data: att }] = await Promise.all([
     shiftTypes(), names(),
     sb.from('assignments').select('*').eq('user_id', me.id).gte('day', today).order('day').limit(21),
@@ -1167,6 +1190,7 @@ async function viewShifts(view) {
     sb.from('attendance').select('user_id, clock_in, clock_out').eq('user_id', me.id)
       .gte('clock_in', new Date(Math.min(new Date(today.slice(0, 8) + '01T00:00:00'), new Date(weekStartOf(today) + 'T00:00:00'))).toISOString()),
   ]);
+  const { data: myLeaves } = await sb.from('leave_requests').select('*').eq('user_id', me.id).gte('end_date', addDays(today, -30)).order('start_date', { ascending: false });
   if (currentRoute() !== 'shifts') return;
   const days = [...new Set((mine || []).map(a => a.day))];
   const { data: mates } = days.length ? await sb.from('assignments').select('*').in('day', days) : { data: [] };
@@ -1195,6 +1219,7 @@ async function viewShifts(view) {
       ${r.status === 'pending' && r.requester_id === me.id ? `<button class="ghost danger" data-cancel="${r.id}">ביטול</button>` : ''}</div>`).join('')}</div></section>` : ''}
   <form class="card" id="availf"><div class="row"><h2>אילוצים לשבוע ${dayLabel(next)} – ${dayLabel(addDays(next, 6))}</h2>
       <span class="chip ${mySub ? 'ok' : 'bad'}">${mySub ? 'הוגש ' + fmtTime(mySub.submitted_at) : 'טרם הוגש'}</span></div>
+    <p class="muted" style="margin:0">⏰ אפשר להגיש ולשנות עד <b>${dayLabel(deadline)} בחצות</b>. אחרי זה האילוצים ננעלים.${next !== nextWk ? `<br>ההגשה לשבוע ${dayLabel(nextWk)} כבר נסגרה – לשינויים פנו למנהל.` : ''}</p>
     ${[...Array(7)].map((_, i) => { const d = addDays(next, i), v = (myAvail || []).find(x => x.day === d);
       const cur = !v ? 'all' : v.status === 'partial' ? 'p' + v.allowed[0] : v.status;
       return `<label class="arow" for="av-${i}"><span>${dayLabel(d)}</span><select id="av-${i}" data-day="${d}">
@@ -1202,7 +1227,18 @@ async function viewShifts(view) {
         ${partial.map(s => `<option value="p${s.id}" ${cur === 'p' + s.id ? 'selected' : ''}>רק ${esc(shiftLabel(s))}</option>`).join('')}
         <option value="cant" ${cur === 'cant' ? 'selected' : ''}>לא יכול/ה</option></select></label>`; }).join('')}
     <label for="avnote">הערה למנהל (לא חובה)<textarea id="avnote" rows="2">${esc(mySub?.note)}</textarea></label>
-    <button class="btn sun block" id="avsave">${mySub ? 'עדכון האילוצים' : 'הגשת אילוצים'}</button></form>`;
+    <button class="btn sun block" id="avsave">${mySub ? 'עדכון האילוצים' : 'הגשת אילוצים'}</button></form>
+  <form class="card" id="leavef"><h2>🏖️ בקשת חופש / מחלה</h2>
+    <div class="kinds">${Object.entries(LEAVE).map(([k, [i, l]], n) => `<label class="kind" for="lk-${k}"><input type="radio" name="lk" id="lk-${k}" value="${k}" ${n ? '' : 'checked'}><span>${i}</span>${l}</label>`).join('')}</div>
+    <div class="grid2"><label for="lfrom">מתאריך<input id="lfrom" type="date" required value="${today}"></label>
+      <label for="lto">עד תאריך<input id="lto" type="date" required value="${today}"></label></div>
+    <label for="lnote">הערה (לא חובה)<textarea id="lnote" rows="2"></textarea></label>
+    ${photoField('lphoto', 'אישור מחלה / מסמך (לא חובה)')}
+    <button class="btn block" id="lsend">שליחה לאישור המנהל</button>
+    ${(myLeaves || []).length ? `<div class="list">${myLeaves.map(l => `<div class="item" style="cursor:default"><span class="avatar">${LEAVE[l.kind][0]}</span>
+      <span class="who"><b>${LEAVE[l.kind][1]} · ${leaveDates(l)}</b><span>${l.note ? esc(l.note) : ''}</span></span>
+      <span class="chip ${SW[l.status][0]}">${SW[l.status][1]}</span>
+      ${l.status === 'pending' ? `<button type="button" class="ghost danger" data-lcancel="${l.id}">ביטול</button>` : ''}</div>`).join('')}</div>` : ''}</form>`;
 
   view.querySelector('#availf').onsubmit = async e => {
     e.preventDefault();
@@ -1213,9 +1249,28 @@ async function viewShifts(view) {
     });
     const r1 = await sb.from('availability').upsert(rows);
     const r2 = await sb.from('availability_weeks').upsert({ user_id: me.id, week_start: next, note: view.querySelector('#avnote').value.trim() || null, submitted_at: new Date().toISOString() });
-    if (r1.error || r2.error) { btn.disabled = false; return toast('השליחה נכשלה. נסו שוב.'); }
+    const err = r1.error || r2.error;
+    if (err) { btn.disabled = false; return toast(err.message.includes('נסגרה') ? 'הגשת האילוצים לשבוע הזה נסגרה ביום שלישי' : 'השליחה נכשלה. נסו שוב.'); }
     toast('האילוצים נשלחו למנהל'); viewShifts(view);
   };
+  bindPreview(view, 'lphoto');
+  view.querySelector('#lfrom').onchange = e => { const t = view.querySelector('#lto'); if (t.value < e.target.value) t.value = e.target.value; };
+  view.querySelector('#leavef').onsubmit = async e => {
+    e.preventDefault();
+    const q = id => view.querySelector('#' + id), btn = q('lsend');
+    if (q('lto').value < q('lfrom').value) return toast('תאריך הסיום לפני תאריך ההתחלה');
+    btn.disabled = true;
+    try {
+      const f = q('lphoto').files[0], photo_path = f ? await uploadPhoto(f) : null;
+      const { error } = await sb.from('leave_requests').insert({ user_id: me.id, kind: view.querySelector('input[name=lk]:checked').value,
+        start_date: q('lfrom').value, end_date: q('lto').value, note: q('lnote').value.trim() || null, photo_path });
+      if (error) throw error;
+      toast('הבקשה נשלחה למנהל'); viewShifts(view);
+    } catch { btn.disabled = false; toast('השליחה נכשלה. נסו שוב.'); }
+  };
+  view.querySelectorAll('[data-lcancel]').forEach(b => b.onclick = async () => {
+    b.disabled = true; await sb.from('leave_requests').delete().eq('id', b.dataset.lcancel); toast('הבקשה בוטלה'); viewShifts(view);
+  });
   view.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
     b.disabled = true; await sb.from('swap_requests').delete().eq('id', b.dataset.cancel); toast('הבקשה בוטלה'); viewShifts(view);
   });
