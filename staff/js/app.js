@@ -250,7 +250,7 @@ async function viewEmployees(view) {
     <div class="list" id="list"><p class="muted">טוען…</p></div></section>`;
   document.getElementById('add').onclick = () => employeeDialog(null, () => viewEmployees(view));
   branchesCard(view);
-  const { data, error } = await sb.from('profiles').select('*').order('active', { ascending: false }).order('full_name');
+  const { data, error } = await sb.from('profiles').select('*').eq('hidden', false).order('active', { ascending: false }).order('full_name');
   const list = document.getElementById('list');
   if (error) return (list.innerHTML = `<p class="err">לא הצלחנו לטעון את העובדים</p>`);
   list.innerHTML = data.map(p => `<button class="item" data-id="${p.id}">
