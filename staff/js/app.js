@@ -63,6 +63,10 @@ const ROUTES = {
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
     ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'],
   ],
+  lead: [
+    ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'],
+  ],
 };
 const COMING = {};
 
@@ -159,7 +163,7 @@ function renderView() {
 function routeTo(route, view) {
   if (route === 'home') return viewHome(view);
   if (route === 'employees') return viewEmployees(view);
-  if (route === 'tasks') return me.role === 'manager' ? viewManagerTasks(view) : viewMyTasks(view);
+  if (route === 'tasks') return me.role !== 'employee' ? viewManagerTasks(view) : viewMyTasks(view);
   if (route === 'report') return viewReport(view);
   if (route === 'messages') return viewMessages(view);
   if (route === 'schedule') return viewSchedule(view);
@@ -203,6 +207,7 @@ async function viewHome(view) {
   };
   renderClock(document.getElementById('clock'));
   pushCard(document.getElementById('clock'));
+  if (me.role === 'lead') leadHome(view);
   if (me.role !== 'manager') return renderTodayTasks(document.getElementById('mytasks'));
   await managerSummary(view);
   await managerLive(view);
@@ -251,7 +256,7 @@ async function viewEmployees(view) {
   list.innerHTML = data.map(p => `<button class="item" data-id="${p.id}">
       <span class="avatar">${esc(initials(p.full_name))}</span>
       <span class="who"><b>${esc(p.full_name)}</b><span dir="ltr">${esc(p.username || '')}${p.phone ? ' · ' + esc(p.phone) : ''}</span></span>
-      ${p.role === 'manager' ? '<span class="chip brand">מנהל</span>' : ''}
+      ${p.role === 'manager' ? '<span class="chip brand">מנהל</span>' : p.role === 'lead' ? '<span class="chip ok">אחראית משמרת</span>' : ''}
       ${p.active ? '' : '<span class="chip bad">מושבת</span>'}
     </button>`).join('');
   list.onclick = e => {
@@ -272,6 +277,7 @@ function employeeDialog(p, done) {
       <label for="ephone">טלפון<input id="ephone" type="tel" dir="ltr" value="${esc(p?.phone)}"></label>
       <label for="erole">הרשאה<select id="erole">
         <option value="employee" ${p?.role !== 'manager' ? 'selected' : ''}>עובד</option>
+        <option value="lead" ${p?.role === 'lead' ? 'selected' : ''}>אחראי/ת משמרת</option>
         <option value="manager" ${p?.role === 'manager' ? 'selected' : ''}>מנהל</option></select></label>
     </div>
     ${isNew ? '' : `<label class="check" for="eactive"><input type="checkbox" id="eactive" ${p.active ? 'checked' : ''}> חשבון פעיל</label>`}
@@ -439,7 +445,7 @@ async function taskDialog(t, map, shifts, done) {
       <label for="tnote">הערה<textarea id="tnote" rows="2">${esc(t.note)}</textarea></label>`}
     <p class="err" id="terr"></p>
     ${isDone ? '<button class="ghost" id="treopen" type="button">החזרה לביצוע</button>' : '<button class="btn sun block" id="tsave">סימון כבוצע</button>'}
-    ${me.role === 'manager' ? '<button class="ghost danger" id="tdel" type="button">מחיקת המשימה</button>' : ''}
+    ${me.role !== 'employee' ? '<button class="ghost danger" id="tdel" type="button">מחיקת המשימה</button>' : ''}
   </form>`);
   const err = d.querySelector('#terr');
   const act = async (fn, okMsg) => {
@@ -2209,4 +2215,24 @@ async function pdfShare(html, title) {
       } catch (e) { if (e?.name !== 'AbortError') toast('השיתוף נכשל. נסו שוב.'); }
     };
   } catch { document.getElementById('pdfarea')?.remove(); toast('יצירת ה-PDF נכשלה. בדקו חיבור לאינטרנט ונסו שוב.'); }
+}
+
+// ---------- אחראית משמרת: משימות, הודעות ודיווחים פתוחים במסך הבית ----------
+async function leadHome(view) {
+  const [{ data: reps }, map] = await Promise.all([
+    sb.from('reports').select('*').eq('status', 'open').neq('kind', 'shortage').order('created_at', { ascending: false }).limit(15), names()]);
+  const anchor = document.getElementById('mytasks');
+  if (!anchor) return;
+  const urls = await photoUrls((reps || []).map(r => r.photo_path));
+  anchor.insertAdjacentHTML('beforebegin', `<div class="actions"><button class="btn sun" id="qtask">+ משימה לעובד</button><button class="btn" id="qmsg">✉️ הודעה לעובדים</button></div>
+    ${reps?.length ? `<section class="card"><h2>דיווחים פתוחים</h2><div class="list" id="openreps">${reps.map(r => reportRow(r, map, urls, true)).join('')}</div></section>` : ''}`);
+  view.querySelector('#qtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), renderView);
+  view.querySelector('#qmsg').onclick = () => messageDialog(map);
+  const box = view.querySelector('#openreps');
+  if (box) box.onclick = async e => {
+    const b = e.target.closest('[data-handle]'); if (!b) return;
+    b.disabled = true;
+    const { error } = await sb.from('reports').update({ status: 'handled' }).eq('id', b.dataset.handle);
+    toast(error ? 'הפעולה נכשלה' : 'הדיווח סומן כמטופל'); renderView();
+  };
 }

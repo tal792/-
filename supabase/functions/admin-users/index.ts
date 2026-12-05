@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     const username = String(body.username ?? "").trim().toLowerCase();
     const password = String(body.password ?? "");
     const phone = String(body.phone ?? "").trim() || null;
-    const role = body.role === "manager" ? "manager" : "employee";
+    const role = ["manager", "lead"].includes(String(body.role)) ? String(body.role) : "employee";
     if (!full_name) return json({ error: "חסר שם מלא" }, 400);
     if (!USERNAME_RE.test(username)) return json({ error: "שם משתמש: 3–30 תווים באנגלית קטנה, ספרות, נקודה או מקף" }, 400);
     if (password.length < 6) return json({ error: "הסיסמה צריכה לפחות 6 תווים" }, 400);
@@ -68,10 +68,10 @@ Deno.serve(async (req) => {
     const patch: Record<string, unknown> = {};
     if (typeof body.full_name === "string" && body.full_name.trim()) patch.full_name = body.full_name.trim();
     if (typeof body.phone === "string") patch.phone = body.phone.trim() || null;
-    if (body.role === "manager" || body.role === "employee") patch.role = body.role;
+    if (["manager", "lead", "employee"].includes(String(body.role))) patch.role = body.role;
     if (typeof body.active === "boolean") patch.active = body.active;
 
-    if (id === user.id && (patch.role === "employee" || patch.active === false))
+    if (id === user.id && ((patch.role && patch.role !== "manager") || patch.active === false))
       return json({ error: "אי אפשר להוריד הרשאות או להשבית את עצמך" }, 400);
 
     if (typeof body.password === "string" && body.password) {
