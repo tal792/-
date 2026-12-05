@@ -66,7 +66,10 @@ Deno.serve(async (req) => {
   const { data: wk } = await db.from("schedule_weeks").select("status").eq("week_start", weekStart).maybeSingle();
   if (wk?.status !== "published") return json({ today, sent: 0, note: "week not published" });
 
-  const { data: asg } = await db.from("assignments").select("id, user_id, shift_types(name, start_time, end_time)").eq("day", today);
+  const { data: asg } = await db.from("assignments").select("id, user_id, start_time, end_time, shift_types(name, start_time, end_time)").eq("day", today);
+  // שעות מותאמות לשיבוץ גוברות על שעות המשמרת
+  // deno-lint-ignore no-explicit-any
+  for (const a of (asg ?? []) as any[]) if (a.start_time && a.shift_types) a.shift_types = { ...a.shift_types, start_time: a.start_time, end_time: a.end_time };
   if (!asg?.length) return json({ today, sent: 0 });
   const users = [...new Set(asg.map((a) => a.user_id))];
   const [{ data: open }, { data: sent }, { data: subs }] = await Promise.all([

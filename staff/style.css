@@ -321,3 +321,6 @@ a.chip{min-height:40px}
 #pdfarea table.att td,#pdfarea table.att th{padding:3px 5px}
 #pdfarea table.att tr.off td{color:#888}
 #pdfarea table.att tfoot td{font-weight:700;background:#eee}
+/* ----- שיבוץ לפי שעות ----- */
+.hours{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slot small{font-weight:400;opacity:.85}
