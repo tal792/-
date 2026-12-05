@@ -702,7 +702,7 @@ async function renderClock(box) {
       if (!open) {
         const where = await whereAmI(true);
         if (where.err && where.needed) { e.target.disabled = false; return toast(where.err); }
-        if (where.far && me.role !== 'manager') { e.target.disabled = false;
+        if (where.far) { e.target.disabled = false;
           return toast(`כניסה למשמרת אפשרית רק מתוך החנות. את/ה במרחק ${where.far.dist} מ׳ מסניף ${where.far.name}.`); }
         pos = where.pos;
       } else if (open.branch_id) {  // האחרון שיוצא מהסניף – סגירת יום עם תמונות
