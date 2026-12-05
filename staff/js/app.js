@@ -997,6 +997,7 @@ function plannedHours(W) {
 }
 
 let schedWeek = null;
+let staffPhones = {};
 async function viewSchedule(view) {
   schedWeek ||= addDays(weekStartOf(todayIL()), 7);
   view.innerHTML = '<section class="card"><p class="muted">טוען את הסידור…</p></section>';
@@ -1005,6 +1006,7 @@ async function viewSchedule(view) {
     sb.from('leave_requests').select('*').eq('status', 'pending').order('start_date'),
     sb.from('swap_requests').select('*, a:assignments(day, shift_type_id)').eq('status', 'pending').order('created_at')]);
   if (currentRoute() !== 'schedule') return;
+  staffPhones = Object.fromEntries(((await sb.from('profiles').select('id, phone')).data || []).map(p => [p.id, p.phone]));
   const { issues, bad } = findIssues(W);
   const planned = plannedHours(W);
   const people = Object.values(W.map).filter(p => p.active);
@@ -1043,6 +1045,13 @@ async function viewSchedule(view) {
         <button class="add" data-day="${d}" data-st="${st.id}" aria-label="שיבוץ">+</button></div>`;
     }).join('')}</div>`).join('')}
   </div></section>
+  ${W.asg.length ? `<section class="card"><div class="row"><h2>📲 שליחת הסידור בוואטסאפ</h2><button class="ghost" id="waall">כל הסידור לקבוצה</button></div>
+    ${published ? '' : '<p class="muted" style="margin:0">⚠️ הסידור עוד לא פורסם – באפליקציה העובדים עוד לא רואים אותו.</p>'}
+    <div class="list">${people.filter(p => W.asg.some(a => a.user_id === p.id)).map(p => {
+      const n = W.asg.filter(a => a.user_id === p.id).length, ph = staffPhones[p.id];
+      return `<div class="item" style="cursor:default"><span class="avatar">${esc(initials(p.full_name))}</span>
+        <span class="who"><b>${esc(p.full_name)}</b><span>${n} משמרות${ph ? '' : ' · אין טלפון שמור'}</span></span>
+        <button class="btn sun" data-wa="${p.id}">📲 שליחה</button></div>`; }).join('')}</div></section>` : ''}
   <section class="card"><h2>אילוצי העובדים</h2><div class="tablewrap"><table class="grid7">
     <thead><tr><th>עובד</th>${W.days.map(d => `<th>${WEEKDAYS[dowOf(d)]}</th>`).join('')}</tr></thead>
     <tbody>${emps.map(p => { const sub = W.subs.find(x => x.user_id === p.id);
@@ -1071,6 +1080,25 @@ async function viewSchedule(view) {
 
   const $ = id => document.getElementById(id);
   $('wprev').onclick = () => { schedWeek = addDays(schedWeek, -7); viewSchedule(view); };
+  // וואטסאפ: לכל עובד המשמרות שלו, או כל הסידור לקבוצה
+  const stOfW = a => effSt(a, W.shifts.find(x => x.id === a.shift_type_id));
+  const line = a => { const st = stOfW(a); return `• ${dayLabel(a.day)} – ${st.name} ${st.start_time.slice(0, 5)}-${st.end_time.slice(0, 5)}`; };
+  const link = 'https://tal792.github.io/-/staff/#shifts';
+  view.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => {
+    const uid = b.dataset.wa, mine = W.asg.filter(a => a.user_id === uid).sort((x, y) => x.day.localeCompare(y.day) || stOfW(x).start_time.localeCompare(stOfW(y).start_time));
+    const text = `היי ${nameOf(W.map, uid).split(' ')[0]} 🐾 המשמרות שלך בשבוע ${dayLabel(W.week)} – ${dayLabel(W.end)}:\n${mine.map(line).join('\n')}\nהסידור באפליקציה: ${link}`;
+    const d = (staffPhones[uid] || '').replace(/\D/g, ''), intl = d.startsWith('0') ? '972' + d.slice(1) : d;
+    location.href = `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
+  });
+  const waAll = $('waall');
+  if (waAll) waAll.onclick = async () => {
+    const text = `🗓️ סידור עבודה ${dayLabel(W.week)} – ${dayLabel(W.end)}\n\n` + W.days.map(d => {
+      const rows = W.asg.filter(a => a.day === d).sort((x, y) => stOfW(x).start_time.localeCompare(stOfW(y).start_time));
+      return rows.length ? `*${dayLabel(d)}*\n` + rows.map(a => { const st = stOfW(a); return `• ${nameOf(W.map, a.user_id)} ${st.start_time.slice(0, 5)}-${st.end_time.slice(0, 5)}`; }).join('\n') : '';
+    }).filter(Boolean).join('\n\n') + `\n\n${link}`;
+    try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e?.name === 'AbortError') return; }
+    location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  };
   $('wnext').onclick = () => { schedWeek = addDays(schedWeek, 7); viewSchedule(view); };
   $('pub').onclick = async e => {
     e.target.disabled = true;
