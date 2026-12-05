@@ -324,3 +324,10 @@ a.chip{min-height:40px}
 /* ----- שיבוץ לפי שעות ----- */
 .hours{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .slot small{font-weight:400;opacity:.85}
+/* ----- אייפון: שדות תאריך/שעה לא מרחיבים את החלון (ל-Safari יש להם רוחב מינימלי) ----- */
+input,select,textarea{min-width:0;max-width:100%}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;text-align:start}
+input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{text-align:start}
+.grid2>*,.hours>*,form>*,.card>*,label{min-width:0}
+dialog{overflow-x:hidden}
+dialog .card{max-width:100%;overflow-x:hidden}
