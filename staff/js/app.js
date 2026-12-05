@@ -211,6 +211,7 @@ async function viewHome(view) {
   if (me.role !== 'manager') { myHome(view); return renderTodayTasks(document.getElementById('mytasks'), { title: '✅ מה עושים היום' }); }
   await managerSummary(view);
   await managerLive(view);
+  await onlineCard(view);
   const { data } = await sb.from('activity_log').select('action, created_at, details, actor:profiles(full_name)')
     .order('created_at', { ascending: false }).limit(10);
   const feed = document.getElementById('feed');
@@ -863,6 +864,34 @@ function startLive() {
   ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
   ch.subscribe();
+  // נוכחות בזמן אמת: מי פתח את האפליקציה עכשיו
+  const pr = sb.channel('online', { config: { presence: { key: me.id } } });
+  pr.on('presence', { event: 'sync' }, () => { onlineIds = new Set(Object.keys(pr.presenceState())); paintOnline(); });
+  pr.subscribe(st => { if (st === 'SUBSCRIBED') pr.track({ at: Date.now() }); });
+  touchSeen(true);
+}
+let onlineIds = new Set(), seenAt = 0;
+const touchSeen = force => { if (force || Date.now() - seenAt > 60000) { seenAt = Date.now(); sb.rpc('touch_seen').then(() => {}, () => {}); } };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && me) touchSeen(); });
+const agoText = ts => { if (!ts) return 'עוד לא נכנס/ה'; const m = Math.round((Date.now() - new Date(ts)) / 60000);
+  return m < 2 ? 'ממש עכשיו' : m < 60 ? `לפני ${m} דק׳` : m < 1440 ? `לפני ${Math.round(m / 60)} שע׳` : `לפני ${Math.round(m / 1440)} ימים`; };
+let onlinePeople = [];
+function paintOnline() {
+  const box = document.getElementById('onlinecard'); if (!box) return;
+  const on = onlinePeople.filter(p => onlineIds.has(p.id)), off = onlinePeople.filter(p => !onlineIds.has(p.id))
+    .sort((a, b) => (b.last_seen || '').localeCompare(a.last_seen || ''));
+  box.innerHTML = `<div class="row"><h2>🟢 מחוברים עכשיו</h2><span class="chip ok">${on.length}</span></div>
+    <div class="online">${on.length ? on.map(p => `<span class="who-on"><i></i>${esc(p.full_name)}</span>`).join('') : '<span class="muted">אף אחד לא באפליקציה כרגע</span>'}</div>
+    ${off.length ? `<details><summary class="muted">לא מחוברים (${off.length})</summary><div class="list">${off.map(p => `<div class="item" style="cursor:default;padding:8px 0">
+      <span class="who"><b>${esc(p.full_name)}</b><span>נראה/תה לאחרונה ${agoText(p.last_seen)}</span></span></div>`).join('')}</div></details>` : ''}`;
+}
+async function onlineCard(view) {
+  const { data } = await sb.from('profiles').select('id, full_name, last_seen').eq('active', true).eq('hidden', false).neq('id', me.id);
+  onlinePeople = data || [];
+  const anchor = view.querySelector('.actions') || view.querySelector('.kpis');
+  if (!anchor || document.getElementById('onlinecard')) return;
+  anchor.insertAdjacentHTML('afterend', '<section class="card" id="onlinecard"></section>');
+  paintOnline();
 }
 function onLive(table, { eventType, new: row }) {
   if (eventType === 'INSERT') {
