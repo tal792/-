@@ -58,16 +58,19 @@ const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
+    ['orders', '🛒', 'הזמנות'], ['more', '☰', 'עוד'],
   ],
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['more', '☰', 'עוד'],
   ],
   lead: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['more', '☰', 'עוד'],
   ],
 };
+// 4 לשוניות בלבד; כל השאר דרך "עוד"
+const NAV = { manager: ['home', 'schedule', 'tasks', 'more'], employee: ['home', 'shifts', 'tasks', 'more'], lead: ['home', 'shifts', 'tasks', 'more'] };
 const COMING = {};
 
 function currentRoute() {
@@ -142,8 +145,10 @@ function renderShell() {
       <div class="hbtns"><button class="ghost" id="bell" aria-label="תזכורות משמרת">🔔</button><button class="ghost" id="logout">יציאה</button></div>
     </header>
     <main id="view"></main>
-    <nav class="nav">${ROUTES[me.role].map(([k, i, t]) =>
-      `<a href="#${k}" class="${k === route ? 'on' : ''}" ${k === route ? 'aria-current="page"' : ''}><span>${i}</span>${t}</a>`).join('')}</nav>`;
+    <nav class="nav nav4">${NAV[me.role].map(k => { const [, i, t] = ROUTES[me.role].find(r => r[0] === k), on = k === (NAV[me.role].includes(route) ? route : 'more');
+      return `<a href="#${k}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}><span>${i}</span>${t}</a>`; }).join('')}</nav>
+    <button class="fab" id="fab" aria-label="הוספה">+</button>`;
+  document.getElementById('fab').onclick = fabSheet;
   document.getElementById('logout').onclick = () => sb.auth.signOut();
   document.getElementById('bell').onclick = () => {
     const go = () => { const c = document.getElementById('pushcard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.classList.add('flash'); } };
@@ -158,7 +163,12 @@ function renderView() {
   const old = document.getElementById('view'), view = old.cloneNode(false);
   old.replaceWith(view);
   clearInterval(clockTimer);
-  Promise.resolve(routeTo(currentRoute(), view)).catch(e => { if (document.body.contains(view)) console.error(e); });
+  Promise.resolve(routeTo(currentRoute(), view)).then(() => {
+    // גלילה לחלק מבוקש (מ"עוד" או מ-➕), גם אם נטען מעט אחרי
+    const id = pendingScroll; if (!id) return; pendingScroll = null;
+    let n = 0; const t = setInterval(() => { const el = document.getElementById(id);
+      if (el || ++n > 15) { clearInterval(t); if (el) { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }, 200);
+  }).catch(e => { if (document.body.contains(view)) console.error(e); });
 }
 function routeTo(route, view) {
   if (route === 'home') return viewHome(view);
@@ -171,6 +181,7 @@ function routeTo(route, view) {
   if (route === 'reports') return viewReports(view);
   if (route === 'orders') return viewOrders(view);
   if (route === 'goods') return viewGoods(view);
+  if (route === 'more') return viewMore(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -197,9 +208,9 @@ const ACTIONS = {
 };
 
 async function viewHome(view) {
-  view.innerHTML = '<section class="card clock" id="clock"><p class="muted">טוען…</p></section>' + installCard() + (me.role === 'manager'
-    ? `<section class="card"><div class="row"><h2>פעילות אחרונה</h2><a class="chip brand" href="#employees">ניהול עובדים</a></div><div id="feed" class="muted">טוען…</div></section>`
-    : `<section class="card" id="mytasks"><h2>המשימות שלי היום</h2><p class="muted">טוען…</p></section>`);
+  view.innerHTML = '<section class="card clock" id="clock"><div class="skel"></div><div class="skel short"></div></section>' + installCard() + (me.role === 'manager'
+    ? `<details class="card fold"><summary><h2>📜 פעילות אחרונה</h2></summary><div id="feed" class="muted">טוען…</div></details>`
+    : `<section class="card" id="mytasks"><h2>המשימות שלי היום</h2><div class="skel"></div><div class="skel short"></div></section>`);
   const ib = document.getElementById('install');
   if (ib) ib.onclick = async () => {
     if (!installEvent) return toast('פתחו את תפריט הדפדפן ובחרו "התקנת אפליקציה"');
@@ -248,7 +259,7 @@ async function callAdmin(body) {
 
 async function viewEmployees(view) {
   view.innerHTML = `<section class="card"><div class="row"><h2>עובדים</h2><button class="btn sun" id="add">+ עובד חדש</button></div>
-    <div class="list" id="list"><p class="muted">טוען…</p></div></section>`;
+    <div class="list" id="list"><div class="skel"></div><div class="skel short"></div></div></section>`;
   document.getElementById('add').onclick = () => employeeDialog(null, () => viewEmployees(view));
   branchesCard(view);
   const { data, error } = await sb.from('profiles').select('*').eq('hidden', false).order('active', { ascending: false }).order('full_name');
@@ -423,11 +434,20 @@ async function renderTodayTasks(box, { title = 'המשימות שלי היום' 
       const b = e.target.closest('.item');
       if (b) taskDialog(tasks.find(t => t.id == b.dataset.id), map, shifts, () => renderTodayTasks(box, { title }));
     };
+    // ⏰ עכשיו: המשימה הפתוחה הבאה, בכרטיס בולט מעל הרשימה
+    document.getElementById('nowcard')?.remove();
+    const nx = tasks.find(t => t.status !== 'done');
+    if (nx && me.role !== 'manager') {
+      box.insertAdjacentHTML('beforebegin', `<section class="card now" id="nowcard"><span class="tag">⏰ עכשיו</span>
+        <div class="row"><b style="font-size:1.1rem">${esc(nx.title)}</b>${nx.due_at ? `<span class="chip ${isLate(nx) ? 'bad' : 'brand'}">${isLate(nx) ? 'באיחור' : 'עד ' + hm(nx.due_at)}</span>` : ''}</div>
+        <button class="btn block" id="nowdo">✓ סיימתי${nx.requires_photo ? ' · 📷 לצלם' : ''}</button></section>`);
+      document.getElementById('nowdo').onclick = () => taskDialog(nx, map, shifts, () => renderTodayTasks(box, { title }));
+    }
   } catch { box.innerHTML = '<p class="err">לא הצלחנו לטעון את המשימות</p>'; }
 }
 
 function viewMyTasks(view) {
-  view.innerHTML = '<section class="card" id="mytasks"><p class="muted">טוען…</p></section>';
+  view.innerHTML = '<section class="card" id="mytasks"><div class="skel"></div><div class="skel short"></div></section>';
   renderTodayTasks(document.getElementById('mytasks'), { title: 'המשימות של היום' });
 }
 
@@ -497,8 +517,8 @@ async function viewManagerTasks(view, date = todayIL()) {
   view.innerHTML = `<section class="card">
       <div class="row"><h2>משימות</h2><button class="btn sun" id="newtask">+ משימה חדשה</button></div>
       <label for="tdate" class="row" style="justify-content:flex-start">תאריך <input id="tdate" type="date" value="${date}" style="width:auto"></label>
-      <div class="list" id="tlist"><p class="muted">טוען…</p></div></section>
-    <section class="card"><h2>משימות חוזרות</h2><div class="list" id="tpl"><p class="muted">טוען…</p></div></section>`;
+      <div class="list" id="tlist"><div class="skel"></div><div class="skel short"></div></div></section>
+    <section class="card"><h2>משימות חוזרות</h2><div class="list" id="tpl"><div class="skel"></div><div class="skel short"></div></div></section>`;
   const reload = () => viewManagerTasks(view, document.getElementById('tdate')?.value || date);
   document.getElementById('tdate').onchange = e => viewManagerTasks(view, e.target.value);
   document.getElementById('newtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), reload);
@@ -591,21 +611,34 @@ function newTaskDialog(map, shifts, done) {
 const KINDS = { problem: ['⚠️', 'בעיה בחנות'], shortage: ['📦', 'חוסר במלאי'], damaged: ['💔', 'מוצר פגום'], received: ['🚚', 'סחורה שהתקבלה'] };
 
 async function managerSummary(view) {
-  const [tasks, reps, map] = await Promise.all([
+  const [tasks, reps, map, lv, sw, gd, sh] = await Promise.all([
     fetchTasks(todayIL()).catch(() => []),
-    sb.from('reports').select('*').eq('status', 'open').order('created_at', { ascending: false }).limit(20).then(r => r.data || []),
+    sb.from('reports').select('*').eq('status', 'open').neq('kind', 'shortage').order('created_at', { ascending: false }).limit(20).then(r => r.data || []),
     names(),
+    sb.from('leave_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').then(r => r.count || 0),
+    sb.from('swap_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').then(r => r.count || 0),
+    sb.from('goods_requests').select('id', { count: 'exact', head: true }).in('status', ['open', 'picking']).then(r => r.count || 0),
+    sb.from('attendance').select('id', { count: 'exact', head: true }).is('clock_out', null).then(r => r.count || 0),
   ]);
   const done = tasks.filter(t => t.status === 'done').length;
   const pct = tasks.length ? Math.round(done / tasks.length * 100) : 0;
   const urls = await photoUrls(reps.map(r => r.photo_path));
+  const late = tasks.filter(isLate).length;
+  const rows = [[late, 'bad', 'משימות באיחור', '#tasks'], [reps.length, 'warn', 'דיווחים פתוחים', '#openrepsbox'],
+    [lv, 'brand', 'בקשות חופש לאישור', '#schedule'], [sw, 'brand', 'בקשות החלפה לאישור', '#schedule'], [gd, 'brand', 'רשימות סחורה לליקוט', '#goods']].filter(r => r[0]);
   view.insertAdjacentHTML('afterbegin', `
-    <section class="kpis">
-      <a class="kpi" href="#tasks"><b>${pct}%</b><span>ביצוע משימות היום (${done}/${tasks.length})</span></a>
-      <a class="kpi" href="#tasks"><b class="${tasks.some(isLate) ? 't-bad' : ''}">${tasks.filter(isLate).length}</b><span>משימות באיחור</span></a>
-      <div class="kpi"><b class="${reps.length ? 't-warn' : ''}">${reps.length}</b><span>דיווחים פתוחים</span></div>
+    <section class="card attn"><h2>דורש טיפול</h2>
+      ${rows.length ? rows.map(([n, c, t, h]) => `<a class="att ${c}" href="${h}"><span class="n">${n}</span>${t}<small>←</small></a>`).join('') : '<p class="att ok"><span class="n">✓</span>הכול בסדר, אין מה לטפל עכשיו</p>'}</section>
+    <section class="kpis strip3">
+      <a class="kpi" href="#home" data-scroll="shiftcard"><b>${sh}</b><span>במשמרת</span></a>
+      <a class="kpi" href="#home" data-scroll="onlinecard"><b id="onlinecount">–</b><span>מחוברים</span></a>
+      <a class="kpi" href="#tasks"><span class="ring" style="--p:${pct}"><b>${pct}%</b></span><span>משימות היום ${done}/${tasks.length}</span></a>
     </section>
-    <section class="card"><h2>דיווחים פתוחים</h2><div class="list" id="openreps">${reps.length ? reps.map(r => reportRow(r, map, urls, true)).join('') : '<p class="muted">אין דיווחים פתוחים</p>'}</div></section>`);
+    <details class="card fold" id="openrepsbox" ${reps.length ? 'open' : ''}><summary><h2>📣 דיווחים פתוחים (${reps.length})</h2></summary><div class="list" id="openreps">${reps.length ? reps.map(r => reportRow(r, map, urls, true)).join('') : '<p class="muted">אין דיווחים פתוחים</p>'}</div></details>`);
+  view.querySelectorAll('.attn a[href^="#openreps"], .strip3 [data-scroll]').forEach(a => a.onclick = e => {
+    const id = a.dataset.scroll || 'openrepsbox', el = document.getElementById(id); if (!el) return;
+    e.preventDefault(); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   document.getElementById('openreps').onclick = async e => {
     const b = e.target.closest('[data-handle]');
     if (!b) return;
@@ -644,7 +677,7 @@ async function viewReport(view) {
       <p class="err" id="rerr"></p>
       <button class="btn sun block" id="rsave">שליחת הדיווח</button>
     </form>
-    <section class="card"><h2>הדיווחים האחרונים שלי</h2><div class="list" id="myreps"><p class="muted">טוען…</p></div></section>`;
+    <section class="card"><h2>הדיווחים האחרונים שלי</h2><div class="list" id="myreps"><div class="skel"></div><div class="skel short"></div></div></section>`;
   bindPreview(view, 'rphoto');
   const picker = await productPicker(document.getElementById('shortbox'), 'report');
   const syncKind = () => {
@@ -782,11 +815,11 @@ async function renderClosings(anchor) {
   const { data } = await sb.from('day_closings').select('*').order('closed_at', { ascending: false }).limit(6);
   if (!data?.length || !document.body.contains(anchor)) return;
   const [map, urls] = await Promise.all([names(), photoUrls(data.flatMap(c => c.photos))]);
-  anchor.insertAdjacentHTML('afterend', `<section class="card"><h2>🌙 סגירות אחרונות</h2><div class="list">${data.map(c => `<div class="closingrow">
+  anchor.insertAdjacentHTML('afterend', `<details class="card fold"><summary><h2>🌙 סגירות אחרונות</h2></summary><div class="list">${data.map(c => `<div class="closingrow">
     <div class="row"><b>${esc(branchName(c.branch_id) || 'סניף')}</b><span class="muted">${esc(nameOf(map, c.closed_by))} · ${fmtTime(c.closed_at)}</span></div>
     ${c.note ? `<p style="margin:0">💬 ${esc(c.note)}</p>` : ''}
     ${c.photos_deleted_at ? '<p class="muted" style="margin:0;font-size:.85rem">התמונות נמחקו אוטומטית אחרי 3 ימים</p>' : ''}
-    <div class="shots view">${c.photos.map(p => urls[p] ? `<a href="${urls[p]}" target="_blank" rel="noopener" class="shot"><img src="${urls[p]}" alt="" loading="lazy"></a>` : '').join('')}</div></div>`).join('')}</div></section>`);
+    <div class="shots view">${c.photos.map(p => urls[p] ? `<a href="${urls[p]}" target="_blank" rel="noopener" class="shot"><img src="${urls[p]}" alt="" loading="lazy"></a>` : '').join('')}</div></div>`).join('')}</div></details>`);
 }
 
 // ---------- לוח בקרה: מי במשמרת, פעולות מהירות והודעות ----------
@@ -800,17 +833,14 @@ async function managerLive(view) {
   const anchor = view.querySelector('.kpis');
   if (!anchor) return;
   anchor.insertAdjacentHTML('afterend', `
-    <div class="actions"><button class="btn sun" id="qtask">+ משימה לעובד</button><button class="btn" id="qmsg">✉️ הודעה לעובדים</button></div>
-    <section class="card"><div class="row"><h2>במשמרת עכשיו</h2><span class="chip ${onShift?.length ? 'ok' : 'brand'}">${onShift?.length || 0}</span></div>
+    <details class="card fold" id="shiftcard"><summary><h2>🟢 במשמרת עכשיו (${onShift?.length || 0})</h2></summary>
       <div class="list">${onShift?.length ? onShift.map(a => `<div class="item" style="cursor:default">
         <span class="avatar">${esc(initials(nameOf(map, a.user_id)))}</span>
         <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
-        <span class="chip ok">${esc(branchName(a.branch_id) || 'במשמרת')}</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
-    <section class="card"><h2>הודעות אחרונות שנשלחו</h2><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></section>`);
-  const shiftCard = [...view.querySelectorAll('section.card')].find(x => x.textContent.includes('במשמרת עכשיו'));
+        <span class="chip ok">${esc(branchName(a.branch_id) || 'במשמרת')}</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></details>
+    <details class="card fold"><summary><h2>✉️ הודעות אחרונות שנשלחו</h2></summary><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></details>`);
+  const shiftCard = document.getElementById('shiftcard');
   if (shiftCard) renderClosings(shiftCard);
-  view.querySelector('#qtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), renderView);
-  view.querySelector('#qmsg').onclick = () => messageDialog(map);
 }
 
 const msgRow = (m, map) => `<div class="item msg" style="cursor:default">
@@ -840,13 +870,14 @@ const getSeen = () => { try { return localStorage.getItem(seenKey()) || ''; } ca
 async function updateBadge() {
   if (me.role === 'manager') return;
   const { count } = await sb.from('messages').select('id', { count: 'exact', head: true }).gt('created_at', getSeen() || '1970-01-01');
-  const a = document.querySelector('.nav a[href="#messages"]');
-  if (!a) return;
-  a.querySelector('.badge')?.remove();
-  if (count && currentRoute() !== 'messages') a.insertAdjacentHTML('beforeend', `<b class="badge">${count}</b>`);
+  unreadCount = count || 0;
+  document.querySelectorAll('.nav a[href="#more"], [data-tile="messages"]').forEach(a => {
+    a.querySelector('.badge')?.remove();
+    if (unreadCount && currentRoute() !== 'messages') a.insertAdjacentHTML('beforeend', `<b class="badge">${unreadCount}</b>`);
+  });
 }
 async function viewMessages(view) {
-  view.innerHTML = '<section class="card"><h2>הודעות מהמנהל</h2><div class="list" id="msgs"><p class="muted">טוען…</p></div></section>';
+  view.innerHTML = '<section class="card"><h2>הודעות מהמנהל</h2><div class="list" id="msgs"><div class="skel"></div><div class="skel short"></div></div></section>';
   const [{ data }, map] = await Promise.all([sb.from('messages').select('*').order('created_at', { ascending: false }).limit(50), names()]);
   const seen = getSeen();
   const box = document.getElementById('msgs');
@@ -877,6 +908,7 @@ const agoText = ts => { if (!ts) return 'עוד לא נכנס/ה'; const m = Mat
   return m < 2 ? 'ממש עכשיו' : m < 60 ? `לפני ${m} דק׳` : m < 1440 ? `לפני ${Math.round(m / 60)} שע׳` : `לפני ${Math.round(m / 1440)} ימים`; };
 let onlinePeople = [];
 function paintOnline() {
+  const cnt = document.getElementById('onlinecount'); if (cnt) cnt.textContent = onlinePeople.filter(p => onlineIds.has(p.id)).length;
   const box = document.getElementById('onlinecard'); if (!box) return;
   const on = onlinePeople.filter(p => onlineIds.has(p.id)), off = onlinePeople.filter(p => !onlineIds.has(p.id))
     .sort((a, b) => (b.last_seen || '').localeCompare(a.last_seen || ''));
@@ -888,7 +920,7 @@ function paintOnline() {
 async function onlineCard(view) {
   const { data } = await sb.from('profiles').select('id, full_name, last_seen').eq('active', true).eq('hidden', false).neq('id', me.id);
   onlinePeople = data || [];
-  const anchor = view.querySelector('.actions') || view.querySelector('.kpis');
+  const anchor = document.getElementById('shiftcard') || view.querySelector('.kpis');
   if (!anchor || document.getElementById('onlinecard')) return;
   anchor.insertAdjacentHTML('afterend', '<section class="card" id="onlinecard"></section>');
   paintOnline();
@@ -1240,7 +1272,7 @@ function slotDialog(W, a, done) {
 
 // ---------- משמרות – עובד ----------
 async function viewShifts(view) {
-  view.innerHTML = '<section class="card"><p class="muted">טוען…</p></section>';
+  view.innerHTML = '<section class="card"><div class="skel"></div><div class="skel short"></div></section>';
   // אילוצים לשבוע הבא פתוחים עד יום שלישי (כולל); אחרי זה – לשבוע שאחריו
   const today = todayIL(), nextWk = addDays(weekStartOf(today), 7);
   const next = today <= addDays(nextWk, -5) ? nextWk : addDays(nextWk, 7), deadline = addDays(next, -5);
@@ -1317,6 +1349,7 @@ async function viewShifts(view) {
     toast('האילוצים נשלחו למנהל'); viewShifts(view);
   };
   bindPreview(view, 'lphoto');
+  if (pendingScroll) { const el = view.querySelector('#' + pendingScroll); pendingScroll = null; if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100); }
   view.querySelector('#lfrom').onchange = e => { const t = view.querySelector('#lto'); if (t.value < e.target.value) t.value = e.target.value; };
   view.querySelector('#leavef').onsubmit = async e => {
     e.preventDefault();
@@ -1583,7 +1616,7 @@ async function renderBackups(card) {
 async function historyDialog(p) {
   const weeks = [...Array(8)].map((_, i) => addDays(weekStartOf(todayIL()), -7 * (7 - i)));
   const from = weeks[0], fromTs = ilMidnight(from).toISOString();
-  const d = openDialog(`<div class="card"><div class="row"><h2>${esc(p.full_name)}</h2><button type="button" class="ghost" data-close>סגירה</button></div><p class="muted">טוען…</p></div>`);
+  const d = openDialog(`<div class="card"><div class="row"><h2>${esc(p.full_name)}</h2><button type="button" class="ghost" data-close>סגירה</button></div><div class="skel"></div><div class="skel short"></div></div>`);
   const [{ data: att }, { data: done }, { data: reps }] = await Promise.all([
     sb.from('attendance').select('clock_in, clock_out').eq('user_id', p.id).gte('clock_in', fromTs),
     sb.from('tasks').select('task_date, due_at, done_at, status').eq('done_by', p.id).gte('task_date', from),
@@ -1894,7 +1927,7 @@ function groupShortages(rows, prods) {
 const lineText = (g, l) => [l.size ? sizeLabel(l.size, g.unit) : l.legacy, l.qty ? '× ' + l.qty : ''].filter(Boolean).join(' ') || '—';
 
 async function viewOrders(view) {
-  view.innerHTML = '<section class="card"><p class="muted">טוען…</p></section>';
+  view.innerHTML = '<section class="card"><div class="skel"></div><div class="skel short"></div></section>';
   const [map, prods, sups, sbr, { data }] = await Promise.all([names(), products(true),
     sb.from('suppliers').select('*').eq('active', true).order('name').then(r => r.data || []),
     sb.from('supplier_brands').select('*').then(r => r.data || []),
@@ -2031,7 +2064,7 @@ const goodsTabs = cur => me.role !== 'manager' ? '' : `<div class="seg card" sty
 const GS = { open: ['bad', 'ממתינה לליקוט'], picking: ['brand', 'בליקוט'], sent: ['ok', 'נשלחה – ממתינה לאישור קבלה'], received: ['ok', 'התקבלה'] };
 
 async function viewGoods(view) {
-  view.innerHTML = goodsTabs('goods') + '<section class="card"><p class="muted">טוען…</p></section>';
+  view.innerHTML = goodsTabs('goods') + '<section class="card"><div class="skel"></div><div class="skel short"></div></section>';
   const since = new Date(Date.now() - 14 * 864e5).toISOString();
   const [map, br, { data: reqs }, { data: openShift }] = await Promise.all([names(), branches(true),
     sb.from('goods_requests').select('*, goods_request_items(id, qty, picked, missing)').or(`status.neq.received,received_at.gte."${since}"`).order('created_at', { ascending: false }),
@@ -2278,13 +2311,10 @@ async function pdfShare(html, title) {
 async function leadHome(view) {
   const [{ data: reps }, map] = await Promise.all([
     sb.from('reports').select('*').eq('status', 'open').neq('kind', 'shortage').order('created_at', { ascending: false }).limit(15), names()]);
-  const anchor = document.getElementById('mytasks');
-  if (!anchor) return;
+  const anchor = view.querySelector('#mytasks');
+  if (!anchor || !document.body.contains(view)) return;
   const urls = await photoUrls((reps || []).map(r => r.photo_path));
-  anchor.insertAdjacentHTML('beforebegin', `<div class="actions"><button class="btn sun" id="qtask">+ משימה לעובד</button><button class="btn" id="qmsg">✉️ הודעה לעובדים</button></div>
-    ${reps?.length ? `<section class="card"><h2>דיווחים פתוחים</h2><div class="list" id="openreps">${reps.map(r => reportRow(r, map, urls, true)).join('')}</div></section>` : ''}`);
-  view.querySelector('#qtask').onclick = async () => newTaskDialog(await names(), await shiftTypes(), renderView);
-  view.querySelector('#qmsg').onclick = () => messageDialog(map);
+  anchor.insertAdjacentHTML('beforebegin', `${reps?.length ? `<section class="card"><h2>דיווחים פתוחים</h2><div class="list" id="openreps">${reps.map(r => reportRow(r, map, urls, true)).join('')}</div></section>` : ''}`);
   const box = view.querySelector('#openreps');
   if (box) box.onclick = async e => {
     const b = e.target.closest('[data-handle]'); if (!b) return;
@@ -2319,8 +2349,8 @@ async function myHome(view) {
   const A = att || [];
   const shiftsWeek = A.filter(r => new Date(r.clock_in) >= new Date(wk + 'T00:00:00')).length;
   const when = d => d === addDays(today, 1) ? 'מחר' : dayLabel(d);
-  const clock = document.getElementById('clock');
-  if (!clock) return;
+  const clock = view.querySelector('#clock');
+  if (!clock || !document.body.contains(view) || view.querySelector('.myday')) return;
   clock.insertAdjacentHTML('afterend', `<section class="card myday">
     <h2>📅 היום שלי</h2>
     ${todays.length ? todays.map(x => `<p class="big">משמרת ${esc(x.st.name)} <b>${hrsLabel(x.st)}</b></p>`).join('')
@@ -2328,7 +2358,7 @@ async function myHome(view) {
       : `<p class="big">אין לך משמרת היום 😊</p>`}
     ${next ? `<p class="muted" style="margin:0">המשמרת הבאה: <b>${when(next.a.day)} · ${hrsLabel(next.st)}</b></p>` : (!todays.length ? '<p class="muted" style="margin:0">עוד לא פורסם סידור עם משמרות בשבילך</p>' : '')}
     <a class="linkbtn" href="#shifts">כל המשמרות שלי ←</a></section>`);
-  const tasksBox = document.getElementById('mytasks');
+  const tasksBox = view.querySelector('#mytasks');
   tasksBox?.insertAdjacentHTML('afterend', `
     <section class="card"><h2>⭐ הנתונים שלי</h2><div class="kpis">
       <div class="kpi"><b>${(done || []).length}</b><span>משימות שביצעתי השבוע</span></div>
@@ -2338,4 +2368,39 @@ async function myHome(view) {
       <span class="muted" style="font-size:.85rem">${esc(nameOf(map, msg[0].sender_id))} · ${fmtTime(msg[0].created_at)}</span></a>` : ''}`);
   // הגדרות חד-פעמיות (התראות, התקנה) – בסוף המסך, כדי שהעיקר יהיה למעלה
   [document.getElementById('pushcard'), document.getElementById('install')?.closest('.card')].forEach(el => el && view.append(el));
+}
+
+// ================= ניווט חדש: "עוד" וכפתור ➕ =================
+let pendingScroll = null, unreadCount = 0;
+const goTo = (route, scrollId) => { pendingScroll = scrollId || null; if (currentRoute() === route) renderView(); else location.hash = route; };
+function viewMore(view) {
+  const T = me.role === 'manager'
+    ? [['goods', '📋', 'סחורה מהמחסן', 'רשימות לליקוט'], ['orders', '🛒', 'הזמנות מספקים', 'ספקים וקטלוג'], ['employees', '👥', 'עובדים', 'הוספה, הרשאות, סניפים'],
+       ['reports', '📈', 'דוחות', 'שעות, ביצוע, ייצוא'], ['tasks', '✅', 'משימות', 'יצירה ומעקב'], ['schedule', '🗓️', 'סידור', 'שיבוץ ופרסום']]
+    : [['messages', '💬', 'הודעות', ''], ['report', '📣', 'דיווח', 'חוסר · תקלה · סחורה'], ['goods', '📋', 'רשימת סחורה', 'מהמחסן לסניף'],
+       ['shifts:leavef', '🏖️', 'חופש / מחלה', ''], ['shifts:availf', '📅', 'אילוצים', 'עד שלישי בחצות'], ['home:pushcard', '🔔', 'התראות', '']];
+  view.innerHTML = `<section class="tiles">${T.map(([r, i, t, sub]) => `<button class="tile" data-go="${r}" data-tile="${r}"><i>${i}</i>${t}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</section>
+    <button class="ghost block" id="mlogout">🚪 יציאה מהחשבון</button>`;
+  view.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const [r, sc] = b.dataset.go.split(':'); goTo(r, sc); });
+  view.querySelector('#mlogout').onclick = () => sb.auth.signOut();
+  updateBadge();
+}
+function fabSheet() {
+  const A = [];
+  if (me.role !== 'employee') A.push(['task', '✅', 'משימה חדשה', 'לעובד, למשמרת או לכולם'], ['msg', '✉️', 'הודעה לעובדים', '']);
+  A.push(['report', '📣', 'דיווח מהחנות', 'חוסר · תקלה · סחורה'], ['goods', '📋', 'רשימת סחורה מהמחסן', '']);
+  if (me.role !== 'manager') A.push(['leave', '🏖️', 'בקשת חופש / מחלה', '']);
+  const d = openDialog(`<div class="card sheetcard"><span class="grab"></span><h2>מה להוסיף?</h2>
+    ${A.map(([k, i, t, sub]) => `<button class="act" data-act="${k}"><i>${i}</i><span>${t}${sub ? `<small>${sub}</small>` : ''}</span></button>`).join('')}
+    <button class="ghost" data-close>ביטול</button></div>`);
+  d.classList.add('sheet');
+  d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  d.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.act; d.close();
+    if (k === 'task') return newTaskDialog(await names(), await shiftTypes(), renderView);
+    if (k === 'msg') return messageDialog(await names());
+    if (k === 'report') return goTo('report');
+    if (k === 'goods') return goTo('goods', 'newgoods');
+    if (k === 'leave') return goTo('shifts', 'leavef');
+  });
 }

@@ -340,3 +340,52 @@ dialog .card{max-width:100%;overflow-x:hidden}
 .who-on{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:color-mix(in srgb,var(--ok) 14%,transparent);font-weight:700}
 .who-on i{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 25%,transparent)}
 #onlinecard details summary{cursor:pointer;padding:6px 0}
+
+/* ===== חוויית משתמש חדשה (סקיצה 07.12): 4 לשוניות, ➕, עוד, דורש טיפול ===== */
+.nav4 a{max-width:none}
+main{padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 90px)}
+.fab{position:fixed;inset-inline-end:max(18px,env(safe-area-inset-left,0px));bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 16px);
+  width:60px;height:60px;border-radius:50%;border:0;background:var(--brand);color:#fff;font-size:2.1rem;line-height:1;font-weight:400;
+  box-shadow:0 6px 18px rgba(154,52,18,.38);z-index:6;cursor:pointer;display:grid;place-items:center}
+.fab:active{transform:scale(.95)}
+@media (min-width:900px){.fab{bottom:28px}}
+/* חלון תחתון של ➕ */
+dialog.sheet{margin:auto auto 0;width:100%;max-width:560px;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
+.sheetcard{gap:10px}
+.grab{width:44px;height:5px;border-radius:9px;background:var(--line);justify-self:center}
+.act{display:flex;align-items:center;gap:14px;padding:12px;border-radius:14px;background:var(--bg);border:0;font-weight:700;font-size:1.05rem;text-align:start;cursor:pointer;color:var(--ink);min-height:60px}
+.act i{font-style:normal;font-size:1.4rem;width:42px;height:42px;border-radius:12px;background:var(--brand-soft);display:grid;place-items:center;flex:none}
+.act small{display:block;color:var(--muted);font-weight:600;font-size:.82rem}
+/* עוד */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px 10px;display:grid;justify-items:center;gap:6px;
+  font-weight:700;font-size:1rem;text-align:center;cursor:pointer;color:var(--ink);min-height:118px;align-content:center}
+.tile i{font-style:normal;font-size:2rem}
+.tile small{color:var(--muted);font-weight:600;font-size:.78rem}
+.tile .badge{position:absolute;top:10px;inset-inline-start:10px}
+/* דורש טיפול */
+.attn{gap:8px}
+.att{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;font-weight:700;text-decoration:none;margin:0;min-height:52px}
+.att .n{font-family:var(--display);font-size:1.35rem;min-width:30px;text-align:center}
+.att small{margin-inline-start:auto;font-size:1.1rem}
+.att.bad{background:color-mix(in srgb,var(--bad) 12%,#fff);color:var(--bad)}
+.att.warn{background:color-mix(in srgb,var(--warn) 14%,#fff);color:#92400E}
+.att.brand{background:var(--brand-soft);color:var(--brand-strong)}
+.att.ok{background:color-mix(in srgb,var(--ok) 12%,#fff);color:var(--ok)}
+.strip3{grid-template-columns:repeat(3,1fr)}
+.strip3 .kpi{justify-items:center;text-align:center;align-content:center}
+.ring{--p:0;width:54px;height:54px;border-radius:50%;background:conic-gradient(var(--ok) calc(var(--p) * 1%),var(--line) 0);display:grid;place-items:center}
+.ring b{width:42px;height:42px;border-radius:50%;background:var(--surface);display:grid;place-items:center;font-size:.95rem!important}
+details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:32px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::after{content:'▾';color:var(--muted);font-size:1.1rem;transition:transform .2s}
+details.fold[open]>summary::after{transform:rotate(180deg)}
+details.fold>summary h2{font-size:1.05rem}
+/* ⏰ עכשיו */
+.card.now{border:2px solid var(--brand);background:var(--brand-soft)}
+.card.now .tag{font-size:.78rem;font-weight:800;color:var(--brand-strong)}
+/* שלד טעינה */
+.skel{height:14px;border-radius:8px;background:linear-gradient(90deg,var(--line),#FBEFE5,var(--line));background-size:200% 100%;animation:skel 1.3s infinite;margin:4px 0}
+.skel.short{width:60%}
+@keyframes skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
