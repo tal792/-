@@ -622,12 +622,21 @@ async function managerSummary(view) {
     sb.from('goods_requests').select('id', { count: 'exact', head: true }).in('status', ['open', 'picking']).then(r => r.count || 0),
     sb.from('attendance').select('id', { count: 'exact', head: true }).is('clock_out', null).then(r => r.count || 0),
   ]);
+  // מי עוד לא הגיש אילוצים לשבוע הבא (ראשון–שלישי בלבד)
+  let noAvail = 0;
+  if (dowOf(todayIL()) <= 2) {
+    const nextWk = addDays(weekStartOf(todayIL()), 7);
+    const { data: subs } = await sb.from('availability_weeks').select('user_id').eq('week_start', nextWk);
+    const got = new Set((subs || []).map(x => x.user_id));
+    noAvail = Object.values(map).filter(p => p.active && p.role !== 'manager' && !got.has(p.id)).length;
+  }
   const done = tasks.filter(t => t.status === 'done').length;
   const pct = tasks.length ? Math.round(done / tasks.length * 100) : 0;
   const urls = await photoUrls(reps.map(r => r.photo_path));
   const late = tasks.filter(isLate).length;
   const rows = [[late, 'bad', 'משימות באיחור', '#tasks'], [reps.length, 'warn', 'דיווחים פתוחים', '#openrepsbox'],
-    [lv, 'brand', 'בקשות חופש לאישור', '#schedule'], [sw, 'brand', 'בקשות החלפה לאישור', '#schedule'], [gd, 'brand', 'רשימות סחורה לליקוט', '#goods']].filter(r => r[0]);
+    [lv, 'brand', 'בקשות חופש לאישור', '#schedule'], [sw, 'brand', 'בקשות החלפה לאישור', '#schedule'], [gd, 'brand', 'רשימות סחורה לליקוט', '#goods'],
+    [noAvail, 'warn', `לא הגישו אילוצים (עד ${dowOf(todayIL()) === 2 ? 'הלילה' : 'שלישי'})`, '#schedule']].filter(r => r[0]);
   view.insertAdjacentHTML('afterbegin', `
     <section class="card attn"><h2>דורש טיפול</h2>
       ${rows.length ? rows.map(([n, c, t, h]) => `<a class="att ${c}" href="${h}"><span class="n">${n}</span>${t}<small>←</small></a>`).join('') : '<p class="att ok"><span class="n">✓</span>הכול בסדר, אין מה לטפל עכשיו</p>'}</section>
@@ -2354,6 +2363,17 @@ async function myHome(view) {
   const when = d => d === addDays(today, 1) ? 'מחר' : dayLabel(d);
   const clock = view.querySelector('#clock');
   if (!clock || !document.body.contains(view) || view.querySelector('.myday')) return;
+  // תזכורת אילוצים: ראשון–שלישי, אם עוד לא הוגשו לשבוע הבא
+  const nextWk = addDays(wk, 7);
+  if (dowOf(today) <= 2) {
+    const { data: sub } = await sb.from('availability_weeks').select('user_id').eq('user_id', me.id).eq('week_start', nextWk).maybeSingle();
+    if (!sub && document.body.contains(view)) {
+      clock.insertAdjacentHTML('afterend', `<section class="card availnag"><div class="row"><div><h2>📅 עוד לא הגשת אילוצים</h2>
+        <span class="muted">לשבוע ${dayLabel(nextWk)} · ${dowOf(today) === 2 ? '<b>היום יום אחרון!</b> עד חצות' : 'אפשר עד יום שלישי בחצות'}</span></div>
+        <button class="btn" id="availgo">להגשה</button></div></section>`);
+      view.querySelector('#availgo').onclick = () => goTo('shifts', 'availf');
+    }
+  }
   clock.insertAdjacentHTML('afterend', `<section class="card myday">
     <h2>📅 היום שלי</h2>
     ${todays.length ? todays.map(x => `<p class="big">משמרת ${esc(x.st.name)} <b>${hrsLabel(x.st)}</b></p>`).join('')

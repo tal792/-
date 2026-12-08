@@ -63,14 +63,48 @@ Deno.serve(async (req) => {
   const dow = new Date(today + "T12:00:00Z").getUTCDay();
   const weekStart = new Date(Date.parse(today + "T12:00:00Z") - dow * 864e5).toISOString().slice(0, 10);
 
+  // תזכורת אילוצים לשבוע הבא (נסגר ביום שלישי בחצות): ראשון 18:00, שני 18:00, שלישי 12:00 ו-20:00
+  const SLOTS: [number, number, string, string][] = [
+    [0, 18 * 60, "sun", "📅 אל תשכח/י להגיש אילוצים לשבוע הבא – אפשר עד שלישי בחצות"],
+    [1, 18 * 60, "mon", "📅 עוד לא הגשת אילוצים לשבוע הבא – נשאר עד מחר בחצות"],
+    [2, 12 * 60, "tue_noon", "⏰ היום יום אחרון להגשת אילוצים לשבוע הבא"],
+    [2, 20 * 60, "tue_last", "⏰ נשארו כמה שעות! הגשת האילוצים נסגרת הלילה בחצות"],
+  ];
+  const slot = SLOTS.find(([d, t]) => d === dow && now >= t && now < t + 30);
+  let availSent = 0;
+  if (slot) {
+    const nextWeek = new Date(Date.parse(weekStart + "T12:00:00Z") + 7 * 864e5).toISOString().slice(0, 10);
+    const [{ data: ppl }, { data: subsW }, { data: done }] = await Promise.all([
+      db.from("profiles").select("id").eq("active", true).eq("hidden", false).neq("role", "manager"),
+      db.from("availability_weeks").select("user_id").eq("week_start", nextWeek),
+      db.from("avail_reminders").select("user_id").eq("week_start", nextWeek).eq("slot", slot[2]),
+    ]);
+    const skip = new Set([...(subsW ?? []), ...(done ?? [])].map((x) => x.user_id));
+    const todo = (ppl ?? []).map((p) => p.id).filter((id) => !skip.has(id));
+    if (todo.length) {
+      const { data: subs } = await db.from("push_subscriptions").select("*").in("user_id", todo);
+      for (const s of subs ?? []) {
+        try {
+          await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+            JSON.stringify({ title: "הגשת אילוצים", body: slot[3], url: "./#shifts", tag: `avail-${nextWeek}` }));
+          availSent++;
+        } catch (e) {
+          const code = (e as { statusCode?: number }).statusCode;
+          if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+        }
+      }
+      await db.from("avail_reminders").insert(todo.map((user_id) => ({ user_id, week_start: nextWeek, slot: slot[2] })));
+    }
+  }
+
   const { data: wk } = await db.from("schedule_weeks").select("status").eq("week_start", weekStart).maybeSingle();
-  if (wk?.status !== "published") return json({ today, sent: 0, note: "week not published" });
+  if (wk?.status !== "published") return json({ today, sent: 0, availSent, note: "week not published" });
 
   const { data: asg } = await db.from("assignments").select("id, user_id, start_time, end_time, shift_types(name, start_time, end_time)").eq("day", today);
   // שעות מותאמות לשיבוץ גוברות על שעות המשמרת
   // deno-lint-ignore no-explicit-any
   for (const a of (asg ?? []) as any[]) if (a.start_time && a.shift_types) a.shift_types = { ...a.shift_types, start_time: a.start_time, end_time: a.end_time };
-  if (!asg?.length) return json({ today, sent: 0 });
+  if (!asg?.length) return json({ today, sent: 0, availSent });
   const users = [...new Set(asg.map((a) => a.user_id))];
   const [{ data: open }, { data: sent }, { data: subs }] = await Promise.all([
     db.from("attendance").select("user_id").is("clock_out", null).in("user_id", users),
@@ -113,5 +147,5 @@ Deno.serve(async (req) => {
     }
     await db.from("push_sent").insert({ assignment_id: j.a.id, kind: j.kind });
   }
-  return json({ today, now, reminders: jobs.length, delivered });
+  return json({ today, now, reminders: jobs.length, delivered, availSent });
 });
