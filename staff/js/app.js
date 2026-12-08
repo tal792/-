@@ -58,7 +58,7 @@ const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
-    ['orders', '🛒', 'הזמנות'], ['more', '☰', 'עוד'],
+    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['more', '☰', 'עוד'],
   ],
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
@@ -182,6 +182,7 @@ function routeTo(route, view) {
   if (route === 'orders') return viewOrders(view);
   if (route === 'goods') return viewGoods(view);
   if (route === 'more') return viewMore(view);
+  if (route === 'attendance') return viewAttendance(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
 }
@@ -204,6 +205,7 @@ const ACTIONS = {
   'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
   'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
   'leave.requested': 'ביקש/ה חופש/מחלה', 'leave.approved': 'אישר/ה חופש/מחלה', 'leave.rejected': 'דחה/תה בקשת חופש',
+  'attendance.manual': 'הוסיף/ה משמרת ידנית ל', 'attendance.closed': 'הוציא/ה ממשמרת את', 'attendance.edited': 'ערך/ה שעות נוכחות של',
   'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף', 'day.closed': 'סגר/ה את הסניף',
 };
 
@@ -237,7 +239,7 @@ async function viewHome(view) {
 }
 const dayHead = t => { const d = todayIL(new Date(t)), today = todayIL();
   return d === today ? 'היום' : d === addDays(today, -1) ? 'אתמול' : dayLabel(d); };
-const ACT_ICONS = { 'shift.in': '🟢', 'shift.out': '👋', 'task.done': '✅', 'task.created': '📝', 'task.reopened': '↩️', 'products.synced': '🔄',
+const ACT_ICONS = { 'attendance.manual': '🕒', 'attendance.closed': '🕒', 'attendance.edited': '🕒', 'shift.in': '🟢', 'shift.out': '👋', 'task.done': '✅', 'task.created': '📝', 'task.reopened': '↩️', 'products.synced': '🔄',
   'goods.requested': '📋', 'goods.sent': '🚚', 'goods.received': '📦', 'schedule.published': '🗓️', 'day.closed': '🌙',
   'swap.requested': '🔁', 'swap.approved': '🔁', 'swap.rejected': '🔁', 'employee.created': '👤', 'employee.updated': '👤',
   'report.problem': '⚠️', 'report.shortage': '📦', 'report.damaged': '💔', 'report.received': '🚚', 'report.handled': '✔️' };
@@ -825,7 +827,7 @@ async function renderClosings(anchor) {
 // ---------- לוח בקרה: מי במשמרת, פעולות מהירות והודעות ----------
 async function managerLive(view) {
   const [{ data: onShift }, { data: msgs }, map] = await Promise.all([
-    sb.from('attendance').select('user_id, clock_in, branch_id').is('clock_out', null).order('clock_in'),
+    sb.from('attendance').select('id, user_id, clock_in, clock_out, branch_id').is('clock_out', null).order('clock_in'),
     sb.from('messages').select('*').order('created_at', { ascending: false }).limit(5),
     names(),
   ]);
@@ -837,10 +839,11 @@ async function managerLive(view) {
       <div class="list">${onShift?.length ? onShift.map(a => `<div class="item" style="cursor:default">
         <span class="avatar">${esc(initials(nameOf(map, a.user_id)))}</span>
         <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
-        <span class="chip ok">${esc(branchName(a.branch_id) || 'במשמרת')}</span></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></details>
+        <button class="ghost" data-attout="${a.id}">הוצאה</button></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></details>
     <details class="card fold"><summary><h2>✉️ הודעות אחרונות שנשלחו</h2></summary><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></details>`);
   const shiftCard = document.getElementById('shiftcard');
   if (shiftCard) renderClosings(shiftCard);
+  shiftCard?.querySelectorAll('[data-attout]').forEach(b => b.onclick = () => attDialog(onShift.find(a => a.id == b.dataset.attout), map, renderView));
 }
 
 const msgRow = (m, map) => `<div class="item msg" style="cursor:default">
@@ -2376,7 +2379,7 @@ const goTo = (route, scrollId) => { pendingScroll = scrollId || null; if (curren
 function viewMore(view) {
   const T = me.role === 'manager'
     ? [['goods', '📋', 'סחורה מהמחסן', 'רשימות לליקוט'], ['orders', '🛒', 'הזמנות מספקים', 'ספקים וקטלוג'], ['employees', '👥', 'עובדים', 'הוספה, הרשאות, סניפים'],
-       ['reports', '📈', 'דוחות', 'שעות, ביצוע, ייצוא'], ['tasks', '✅', 'משימות', 'יצירה ומעקב'], ['schedule', '🗓️', 'סידור', 'שיבוץ ופרסום']]
+       ['reports', '📈', 'דוחות', 'שעות, ביצוע, ייצוא'], ['attendance', '🕒', 'נוכחות', 'עריכת כניסה ויציאה'], ['tasks', '✅', 'משימות', 'יצירה ומעקב'], ['schedule', '🗓️', 'סידור', 'שיבוץ ופרסום']]
     : [['messages', '💬', 'הודעות', ''], ['report', '📣', 'דיווח', 'חוסר · תקלה · סחורה'], ['goods', '📋', 'רשימת סחורה', 'מהמחסן לסניף'],
        ['shifts:leavef', '🏖️', 'חופש / מחלה', ''], ['shifts:availf', '📅', 'אילוצים', 'עד שלישי בחצות'], ['home:pushcard', '🔔', 'התראות', '']];
   view.innerHTML = `<section class="tiles">${T.map(([r, i, t, sub]) => `<button class="tile" data-go="${r}" data-tile="${r}"><i>${i}</i>${t}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</section>
@@ -2403,4 +2406,77 @@ function fabSheet() {
     if (k === 'goods') return goTo('goods', 'newgoods');
     if (k === 'leave') return goTo('shifts', 'leavef');
   });
+}
+
+// ================= נוכחות: מנהל מוציא ממשמרת ועורך שעות =================
+let attWeek = null;
+const toIso = (d, t) => new Date(`${d}T${t}`).toISOString();
+async function viewAttendance(view, ) {
+  attWeek ||= weekStartOf(todayIL());
+  const end = addDays(attWeek, 6);
+  const [map, br, { data }] = await Promise.all([names(), branches(),
+    sb.from('attendance').select('*').gte('clock_in', ilMidnight(attWeek).toISOString()).lt('clock_in', ilMidnight(addDays(end, 1)).toISOString()).order('clock_in')]);
+  if (currentRoute() !== 'attendance') return;
+  const A = (data || []).filter(a => map[a.user_id]);
+  const days = [...new Set(A.map(a => todayIL(new Date(a.clock_in))))];
+  view.innerHTML = `<section class="card">
+      <div class="row"><button class="ghost" id="awprev" aria-label="שבוע קודם">→</button><h2>🕒 נוכחות ${dayLabel(attWeek)} – ${dayLabel(end)}</h2><button class="ghost" id="awnext" aria-label="שבוע הבא">←</button></div>
+      <button class="btn sun" id="aadd">+ הוספת משמרת ידנית</button>
+      <p class="muted" style="margin:0">לוחצים על שורה כדי לשנות שעות, להוציא ממשמרת או למחוק.</p></section>
+    ${days.length ? days.map(d => `<section class="card"><h2 style="font-size:1rem">${dayLabel(d)}</h2><div class="list">${A.filter(a => todayIL(new Date(a.clock_in)) === d).map(a => `
+      <button class="item" data-att="${a.id}"><span class="avatar">${esc(initials(nameOf(map, a.user_id)))}</span>
+        <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>${hm(a.clock_in)} – ${a.clock_out ? hm(a.clock_out) : 'עכשיו'} · ${fmtDur(((a.clock_out ? new Date(a.clock_out) : new Date()) - new Date(a.clock_in)) / 60000)}${a.branch_id ? ' · ' + esc(br.find(b => b.id === a.branch_id)?.name || '') : ''}</span></span>
+        ${a.clock_out ? '' : '<span class="chip ok">במשמרת</span>'}</button>`).join('')}</div></section>`).join('')
+      : '<section class="card"><p class="muted" style="margin:0">אין דיווחי נוכחות בשבוע הזה</p></section>'}`;
+  view.querySelector('#awprev').onclick = () => { attWeek = addDays(attWeek, -7); renderView(); };
+  view.querySelector('#awnext').onclick = () => { attWeek = addDays(attWeek, 7); renderView(); };
+  view.querySelector('#aadd').onclick = () => attDialog(null, map, renderView);
+  view.querySelectorAll('[data-att]').forEach(b => b.onclick = () => attDialog(A.find(a => a.id == b.dataset.att), map, renderView));
+}
+
+function attDialog(a, map, done) {
+  const isNew = !a, br = branchCache || [];
+  const dIn = a ? todayIL(new Date(a.clock_in)) : todayIL();
+  const t = ts => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
+  const people = Object.values(map).filter(p => p.active);
+  const d = openDialog(`<form class="card" id="af">
+    <div class="row"><h2>${isNew ? 'הוספת משמרת ידנית' : '🕒 ' + esc(nameOf(map, a.user_id))}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    ${isNew ? `<label for="auser">עובד/ת<select id="auser" required><option value="">בחירה</option>${people.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select></label>` : ''}
+    <label for="adate">תאריך<input id="adate" type="date" required value="${dIn}"></label>
+    <div class="hours"><label for="ain">כניסה<input id="ain" type="time" required value="${a ? t(a.clock_in) : '09:00'}"></label>
+      <label for="aout">יציאה<input id="aout" type="time" value="${a?.clock_out ? t(a.clock_out) : isNew ? '' : ''}"></label></div>
+    ${br.length ? `<label for="abr">סניף<select id="abr"><option value="">–</option>${br.map(b => `<option value="${b.id}" ${a?.branch_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>` : ''}
+    <p class="muted" style="margin:0">${a && !a.clock_out ? 'משאירים "יציאה" ריק אם עדיין במשמרת.' : 'יציאה ריקה = עדיין במשמרת.'}</p>
+    <p class="err" id="aerr"></p>
+    ${a && !a.clock_out ? '<button type="button" class="btn sun block" id="anow">🚪 הוצאה ממשמרת עכשיו</button>' : ''}
+    <button class="btn block" id="asave">שמירה</button>
+    ${a ? '<button type="button" class="ghost danger" id="adel">מחיקת הרשומה</button>' : ''}</form>`);
+  const q = id => d.querySelector('#' + id), err = m => (q('aerr').textContent = m);
+  const finish = (msg) => { d.close(); toast(msg); done(); };
+  const nowBtn = q('anow');
+  if (nowBtn) nowBtn.onclick = async () => {
+    nowBtn.disabled = true;
+    const { error } = await sb.from('attendance').update({ clock_out: new Date().toISOString() }).eq('id', a.id);
+    error ? (nowBtn.disabled = false, err('הפעולה נכשלה')) : finish(`${nameOf(map, a.user_id)} הוצא/ה מהמשמרת`);
+  };
+  q('af').onsubmit = async e => {
+    e.preventDefault();
+    const day = q('adate').value, tin = q('ain').value, tout = q('aout').value;
+    if (!day || !tin) return err('צריך תאריך ושעת כניסה');
+    if (tout && tout <= tin) return err('שעת היציאה חייבת להיות אחרי הכניסה');
+    const row = { clock_in: toIso(day, tin), clock_out: tout ? toIso(day, tout) : null, branch_id: +q('abr')?.value || null };
+    if (!tout && day !== todayIL()) return err('משמרת מיום קודם צריכה שעת יציאה');
+    q('asave').disabled = true;
+    const { error } = isNew
+      ? await sb.from('attendance').insert({ ...row, user_id: q('auser').value })
+      : await sb.from('attendance').update(row).eq('id', a.id);
+    if (error) { q('asave').disabled = false; return err(/one_open|duplicate/.test(error.message) ? 'לעובד/ת כבר יש משמרת פתוחה' : 'השמירה נכשלה'); }
+    finish(isNew ? 'המשמרת נוספה' : 'השעות עודכנו');
+  };
+  const del = q('adel');
+  if (del) del.onclick = async () => {
+    if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'ללחוץ שוב לאישור המחיקה'; return; }
+    const { error } = await sb.from('attendance').delete().eq('id', a.id);
+    error ? err('המחיקה נכשלה') : finish('הרשומה נמחקה');
+  };
 }
