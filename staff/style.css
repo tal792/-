@@ -391,3 +391,8 @@ details.fold>summary h2{font-size:1.05rem}
 @media (prefers-reduced-motion:reduce){.skel{animation:none}}
 .card.availnag{border:2px solid var(--warn);background:color-mix(in srgb,var(--warn) 10%,#fff)}
 .card.availnag h2{font-size:1.05rem}
+/* ----- הזזת מוצרים ברשימת סחורה ----- */
+.pgroup .mv{display:flex;gap:4px}
+.pgroup .mv .ghost{min-height:40px;min-width:40px;padding:4px 10px}
+.pgroup .mv .ghost:disabled{opacity:.3}
+.pp-line .up{min-width:40px;min-height:40px;padding:4px 8px;flex:none}

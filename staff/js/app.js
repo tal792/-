@@ -1724,9 +1724,13 @@ const sizeKey = s => { const n = parseFloat(String(s).replace(',', '.')); if (!i
   const i = SIZE_ORDER.indexOf(String(s).toUpperCase()); return i < 0 ? -1 : 1e5 + i; };
 // תמיד מהגדול לקטן: השקים הכבדים ראשונים
 const sortSizes = arr => [...arr].sort((a, b) => sizeKey(b) - sizeKey(a) || String(a).localeCompare(String(b)));
-const weightKg = (size, unit) => { const n = parseFloat(String(size ?? '').replace(',', '.')); if (isNaN(n)) return 0;
-  return unit === 'g' ? n / 1000 : unit === 'kg' || unit === 'l' ? n : 0; };
-const byHeavy = (a, b) => weightKg(b.size, b.unit) - weightKg(a.size, a.unit);
+// משקל/נפח מהשם, למוצרים שהגודל כתוב רק בשם: "חול 18 ליטר", "מזון 15 ק\"ג", "שימור 400 גרם"
+const nameWeight = name => { const m = String(name || '').match(/(\d+(?:[.,]\d+)?)\s*(ק["״׳']?ג|קילו|ליטר|ל['׳]|גרם|גר['׳]?|מ["״]ל)/);
+  if (!m) return 0; const n = parseFloat(m[1].replace(',', '.')); return /גר|מ["״]ל/.test(m[2]) ? n / 1000 : n; };
+const weightKg = (size, unit, name) => { const n = parseFloat(String(size ?? '').replace(',', '.'));
+  const w = isNaN(n) ? 0 : unit === 'g' ? n / 1000 : unit === 'kg' || unit === 'l' ? n : 0;
+  return w || nameWeight(name); };
+const byHeavy = (a, b) => weightKg(b.size, b.unit, b.name) - weightKg(a.size, a.unit, a.name) || String(a.name).localeCompare(String(b.name), 'he');
 const sizeLabel = (size, unit) => !size ? '' : unit === 'variant' ? String(size) : unit === 'size' ? String(size).toUpperCase() : unit === 'unit' ? `${size} יח׳` : `${size} ${UNITS[unit] || ''}`;
 let productsCache = null;
 async function products(force) {
@@ -1825,10 +1829,10 @@ async function productPicker(box, draftKey) {
     $('pp-add').hidden = !name || (hasSizes && !other);
     $('pp-add').textContent = other ? `+ הוספת ${sizeLabel(other, curUnit())}` : '+ הוספה לרשימה';
   };
-  const kgOf = c => (c.unit === 'kg' || c.unit === 'g') ? weightKg(c.size, c.unit) * c.qty : 0;
+  const kgOf = c => c.unit !== 'l' ? weightKg(c.size, c.unit, c.unit === 'unit' ? c.name : '') * c.qty : 0;
   const paintCart = () => {
-    cart.sort(byHeavy);
-    $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item pp-line"><span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
+    if (!cart.manual) cart.sort(byHeavy);
+    $('pp-cart').innerHTML = cart.map((c, i) => `<div class="item pp-line">${i ? `<button type="button" class="ghost up" data-up="${i}" aria-label="להעלות">▲</button>` : '<span class="up"></span>'}<span class="who"><b>${esc(c.name)}${c.size ? ' · ' + esc(sizeLabel(c.size, c.unit)) : ''}</b></span>
       <div class="stepper sm"><button type="button" data-dq="-1" data-i="${i}" aria-label="פחות">−</button><b>${c.qty}</b><button type="button" data-dq="1" data-i="${i}" aria-label="יותר">+</button></div>
       <button type="button" class="ghost danger" data-rm="${i}" aria-label="הסרה">✕</button></div>`).join('');
     const n = cart.reduce((t, c) => t + c.qty, 0), kg = cart.reduce((t, c) => t + kgOf(c), 0);
@@ -1868,8 +1872,9 @@ async function productPicker(box, draftKey) {
   $('pp-sizes').onkeydown = e => { if (e.target.id === 'pp-other' && e.key === 'Enter') { e.preventDefault(); $('pp-add').click(); } };
   $('pp-add').onclick = () => { const o = $('pp-other')?.value.trim() || null; addItem(o); if ($('pp-other')) $('pp-other').value = ''; paintSizes(); };
   $('pp-cart').onclick = e => {
-    const r = e.target.closest('[data-rm]'), q = e.target.closest('[data-dq]');
-    if (r) cart.splice(+r.dataset.rm, 1);
+    const r = e.target.closest('[data-rm]'), q = e.target.closest('[data-dq]'), u = e.target.closest('[data-up]');
+    if (u) { const i = +u.dataset.up; [cart[i - 1], cart[i]] = [cart[i], cart[i - 1]]; cart.manual = true; }
+    else if (r) cart.splice(+r.dataset.rm, 1);
     else if (q) { const c = cart[+q.dataset.i]; c.qty = Math.max(1, Math.min(999, c.qty + +q.dataset.dq)); }
     else return;
     paintCart(); paintSizes();
@@ -1897,7 +1902,7 @@ async function productPicker(box, draftKey) {
           const { data } = await sb.from('products').insert({ name: c.name, unit: c.unit, sizes: c.size ? [c.size] : [], created_by: me.id }).select().single();
           p = data || { id: null, unit: c.unit };
         }
-        out.push({ product_id: p.id, name: c.name, unit: c.unit, size: c.size, qty: c.qty });
+        out.push({ product_id: p.id, name: c.name, unit: c.unit, size: c.size, qty: c.qty, sort: out.length });
       }
       productsCache = null;
       return out;
@@ -2124,7 +2129,7 @@ function printGoods(r, items, names_, groups, br, map) {
   const bname = br.find(b => b.id === r.branch_id)?.name || 'סניף';
   const done_ = r.status === 'sent' || r.status === 'received';
   const all = Object.values(groups).flat();
-  const kg = all.reduce((s, i) => s + weightKg(i.size, i.unit) * (i.qty || 0), 0);
+  const kg = all.reduce((s, i) => s + (i.unit !== 'l' && !/ליטר|ל['׳]/.test(i.unit === 'unit' ? i.name : '') ? weightKg(i.size, i.unit, i.unit === 'unit' ? i.name : '') : 0) * (i.qty || 0), 0);
   const rows = names.map(n => sortBySize(groups[n]).map((i, k) => `<tr>
     <td>${k ? '' : esc(n)}</td><td dir="auto">${esc(sizeLabel(i.size, i.unit) || '—')}</td><td class="num">${i.qty}</td>
     <td class="num">${done_ ? (i.missing ? 'חסר' : (i.picked_qty ?? i.qty)) : ''}</td>${done_ ? '' : '<td class="chk"></td>'}</tr>`).join('')).join('');
@@ -2156,8 +2161,9 @@ async function goodsDialog(id, br, map, done) {
   // קיבוץ לפי מוצר; השקים הכבדים ראשונים
   const groups = {};
   for (const i of items || []) (groups[i.name] ||= []).push(i);
-  const heavy = n => Math.max(0, ...groups[n].map(i => weightKg(i.size, i.unit)));
-  const names_ = Object.keys(groups).sort((a, b) => heavy(b) - heavy(a) || a.localeCompare(b, 'he'));
+  const heavy = n => Math.max(0, ...groups[n].map(i => weightKg(i.size, i.unit, i.name)));
+  const pos = n => Math.min(...groups[n].map(i => i.sort ?? 1e9));  // סדר ידני (אם הוזז), אחרת הכבדים ראשונים
+  const names_ = Object.keys(groups).sort((a, b) => pos(a) - pos(b) || heavy(b) - heavy(a) || a.localeCompare(b, 'he'));
   const lineHtml = i => `<div class="pickrow ${i.picked ? 'done' : ''} ${i.missing ? 'miss' : ''}" data-it="${i.id}">
     ${editable ? `<input type="checkbox" class="pk" id="pk-${i.id}" ${i.picked ? 'checked' : ''} aria-label="לוקט">` : `<span>${i.missing ? '✕' : i.picked ? '✓' : '·'}</span>`}
     <label for="pk-${i.id}" class="w">${esc(sizeLabel(i.size, i.unit) || '—')}</label>
@@ -2169,7 +2175,8 @@ async function goodsDialog(id, br, map, done) {
     <div class="row"><h2>📋 ${esc(br.find(b => b.id === r.branch_id)?.name || 'סניף')}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
     <p class="muted" style="margin:0">${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · <span class="chip ${GS[r.status][0]}">${GS[r.status][1]}</span></p>
     ${r.note ? `<p style="margin:0">💬 ${esc(r.note)}</p>` : ''}
-    <div class="picklist">${names_.map(n => `<div class="pgroup"><b>${esc(n)}</b>${sortBySize(groups[n]).map(lineHtml).join('')}</div>`).join('')}</div>
+    <div class="picklist" id="picklist"></div>
+    ${editable ? '<p class="muted" style="margin:0;font-size:.85rem">▲▼ מזיזים מוצר למעלה או למטה ברשימה</p>' : ''}
     <button type="button" class="btn ghost block" id="gprint">🖨️ הדפסה / שמירה כ-PDF</button>
     ${editable ? '<button class="btn sun block" id="gsent">🚚 סיום ליקוט – נשלח לסניף</button>' : ''}
     ${r.status === 'sent' ? '<button class="btn block" id="ggot">✓ הסחורה התקבלה בסניף</button>' : ''}
@@ -2178,17 +2185,34 @@ async function goodsDialog(id, br, map, done) {
     ${r.status === 'open' && (r.created_by === me.id || me.role === 'manager') ? '<button class="ghost danger" id="gdel">מחיקת הרשימה</button>' : ''}
   </div>`);
   d.addEventListener('close', done);
+  const paintList = () => {
+    d.querySelector('#picklist').innerHTML = names_.map((n, k) => `<div class="pgroup"><div class="row"><b>${esc(n)}</b>${editable ? `<span class="mv">
+      <button type="button" class="ghost" data-mv="${k}" data-dir="-1" ${k ? '' : 'disabled'} aria-label="למעלה">▲</button>
+      <button type="button" class="ghost" data-mv="${k}" data-dir="1" ${k < names_.length - 1 ? '' : 'disabled'} aria-label="למטה">▼</button></span>` : ''}</div>
+      ${sortBySize(groups[n]).map(lineHtml).join('')}</div>`).join('');
+    bindRows();
+    d.querySelectorAll('[data-mv]').forEach(b => b.onclick = async () => {
+      const k = +b.dataset.mv, j = k + +b.dataset.dir;
+      [names_[k], names_[j]] = [names_[j], names_[k]];
+      paintList();
+      // שמירת הסדר: כל מוצר מקבל מספר לפי מיקומו
+      await Promise.all(names_.map((n, i) => { groups[n].forEach(x => (x.sort = i));
+        return sb.from('goods_request_items').update({ sort: i }).in('id', groups[n].map(x => x.id)); }));
+    });
+  };
   d.querySelector('#gprint').onclick = () => printGoods(r, items || [], names_, groups, br, map);
   const touch = () => r.status === 'open' && sb.from('goods_requests').update({ status: 'picking' }).eq('id', id).then(() => { r.status = 'picking'; });
-  d.querySelectorAll('.pickrow').forEach(row => {
+  function bindRows() { d.querySelectorAll('.pickrow').forEach(row => {
     const iid = +row.dataset.it, pk = row.querySelector('.pk'), pq = row.querySelector('.pq'), pm = row.querySelector('.pm');
-    if (pk) pk.onchange = async () => { row.classList.toggle('done', pk.checked); touch();
+    const it = (items || []).find(x => x.id === iid) || {};  // מצב מקומי – נשמר גם אחרי הזזת מוצר
+    if (pk) pk.onchange = async () => { row.classList.toggle('done', pk.checked); touch(); Object.assign(it, { picked: pk.checked, picked_qty: +pq.value, missing: false });
       await sb.from('goods_request_items').update({ picked: pk.checked, picked_qty: +pq.value, missing: false }).eq('id', iid); row.classList.remove('miss'); pm.textContent = 'חסר?'; pm.classList.remove('danger'); };
-    if (pq) pq.onchange = () => sb.from('goods_request_items').update({ picked_qty: Math.max(0, +pq.value || 0) }).eq('id', iid);
+    if (pq) pq.onchange = () => (it.picked_qty = Math.max(0, +pq.value || 0), sb.from('goods_request_items')).update({ picked_qty: Math.max(0, +pq.value || 0) }).eq('id', iid);
     if (pm) pm.onclick = async () => { const m = !row.classList.contains('miss'); row.classList.toggle('miss', m); pm.textContent = m ? 'חסר ✕' : 'חסר?'; pm.classList.toggle('danger', m);
-      if (m) { pk.checked = false; row.classList.remove('done'); } touch();
+      if (m) { pk.checked = false; row.classList.remove('done'); } touch(); Object.assign(it, { missing: m, picked: false });
       await sb.from('goods_request_items').update({ missing: m, picked: false }).eq('id', iid); };
-  });
+  }); }
+  paintList();
   const btn = (sel, fn) => { const b = d.querySelector(sel); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); d.close(); } catch { if (!b.hidden) b.disabled = false; } }; };
   btn('#gsent', async () => {
     const left = d.querySelectorAll('.pickrow:not(.done):not(.miss)').length;
