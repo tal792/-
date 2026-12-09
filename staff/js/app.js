@@ -20,7 +20,7 @@ let loadedVersion = null;
 const checkVersion = async () => {
   try {
     const v = (await (await fetch('version.txt', { cache: 'no-store' })).text()).trim();
-    if (loadedVersion && v && v !== loadedVersion && !document.querySelector('dialog[open]')) location.reload();
+    if (loadedVersion && v && v !== loadedVersion && !document.querySelector('dialog[open]') && location.hash !== '#pick') location.reload();
     loadedVersion ||= v;
   } catch {}
 };
@@ -58,15 +58,15 @@ const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
-    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['more', '☰', 'עוד'],
+    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['more', '☰', 'עוד'],
   ],
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['more', '☰', 'עוד'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['more', '☰', 'עוד'],
   ],
   lead: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['more', '☰', 'עוד'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['more', '☰', 'עוד'],
   ],
 };
 // 4 לשוניות בלבד; כל השאר דרך "עוד"
@@ -163,6 +163,7 @@ function renderView() {
   const old = document.getElementById('view'), view = old.cloneNode(false);
   old.replaceWith(view);
   clearInterval(clockTimer);
+  const fab = document.getElementById('fab'); if (fab) fab.hidden = currentRoute() === 'pick';
   Promise.resolve(routeTo(currentRoute(), view)).then(() => {
     // גלילה לחלק מבוקש (מ"עוד" או מ-➕), גם אם נטען מעט אחרי
     const id = pendingScroll; if (!id) return; pendingScroll = null;
@@ -182,6 +183,7 @@ function routeTo(route, view) {
   if (route === 'orders') return viewOrders(view);
   if (route === 'goods') return viewGoods(view);
   if (route === 'more') return viewMore(view);
+  if (route === 'pick') return viewPick(view);
   if (route === 'attendance') return viewAttendance(view);
   view.innerHTML = `<section class="card"><h2>${ROUTES[me.role].find(r => r[0] === route)[2]}</h2>
     <p class="muted">המסך הזה ייבנה בשלב ${COMING[route]} של הפיתוח.</p></section>`;
@@ -2119,7 +2121,7 @@ async function viewGoods(view) {
       picker.clearDraft(); toast('הרשימה נשלחה למחסן 📋'); viewGoods(view);
     } catch (err) { toast(err.message); btn.disabled = false; }
   };
-  view.querySelectorAll('[data-req]').forEach(b => b.onclick = () => goodsDialog(+b.dataset.req, br, map, () => viewGoods(view)));
+  view.querySelectorAll('[data-req]').forEach(b => b.onclick = () => openPick(+b.dataset.req));
 }
 
 // הדפסה / PDF של רשימת סחורה – הדפדפן מרנדר (עברית תקינה), "שמירה כ-PDF" בחלון ההדפסה
@@ -2152,7 +2154,7 @@ function printHtml(html, title = 'פידבק') {
   try { window.print(); } catch { clean(); toast('ההדפסה לא נתמכת כאן. פתחו את האפליקציה בדפדפן Safari או Chrome ונסו שוב.'); }
 }
 
-async function goodsDialog(id, br, map, done) {
+async function goodsDialog(id, br, map, done, host) {
   const [{ data: r }, { data: items }] = await Promise.all([
     sb.from('goods_requests').select('*').eq('id', id).single(),
     sb.from('goods_request_items').select('*').eq('request_id', id)]);
@@ -2171,7 +2173,7 @@ async function goodsDialog(id, br, map, done) {
     ${editable ? `<input type="number" class="pq" id="pq-${i.id}" min="0" max="999" inputmode="numeric" value="${i.picked_qty ?? i.qty}" aria-label="כמות שלוקטה">
       <button type="button" class="ghost ${i.missing ? 'danger' : ''} pm" aria-label="חסר במחסן">${i.missing ? 'חסר ✕' : 'חסר?'}</button>`
       : `<b>${i.missing ? 'חסר' : 'נשלח ' + (i.picked_qty ?? i.qty)}</b>`}</div>`;
-  const d = openDialog(`<div class="card">
+  const d = host ? document.createElement('div') : openDialog(`<div class="card">
     <div class="row"><h2>📋 ${esc(br.find(b => b.id === r.branch_id)?.name || 'סניף')}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
     <p class="muted" style="margin:0">${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · <span class="chip ${GS[r.status][0]}">${GS[r.status][1]}</span></p>
     ${r.note ? `<p style="margin:0">💬 ${esc(r.note)}</p>` : ''}
@@ -2184,6 +2186,20 @@ async function goodsDialog(id, br, map, done) {
     ${r.status === 'received' ? `<p class="muted" style="margin:0">נשלח ${fmtTime(r.sent_at)} · התקבל ע״י ${esc(nameOf(map, r.received_by))} · ${fmtTime(r.received_at)}</p>` : ''}
     ${r.status === 'open' && (r.created_by === me.id || me.role === 'manager') ? '<button class="ghost danger" id="gdel">מחיקת הרשימה</button>' : ''}
   </div>`);
+  if (host) { d.className = 'pickpage'; d.innerHTML = `<div class="card">
+    <div class="row"><h2>📋 ${esc(br.find(b => b.id === r.branch_id)?.name || 'סניף')}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <p class="muted" style="margin:0">${esc(nameOf(map, r.created_by))} · ${fmtTime(r.created_at)} · <span class="chip ${GS[r.status][0]}">${GS[r.status][1]}</span></p>
+    ${r.note ? `<p style="margin:0">💬 ${esc(r.note)}</p>` : ''}
+    <div class="picklist" id="picklist"></div>
+    ${editable ? '<p class="muted" style="margin:0;font-size:.85rem">▲▼ מזיזים מוצר למעלה או למטה ברשימה</p>' : ''}
+    <button type="button" class="btn ghost block" id="gprint">🖨️ הדפסה / שמירה כ-PDF</button>
+    ${editable ? '<button class="btn sun block" id="gsent">🚚 סיום ליקוט – נשלח לסניף</button>' : ''}
+    ${r.status === 'sent' ? '<button class="btn block" id="ggot">✓ הסחורה התקבלה בסניף</button>' : ''}
+    ${r.status === 'sent' ? `<p class="muted" style="margin:0">נשלח ע״י ${esc(nameOf(map, r.sent_by))} · ${fmtTime(r.sent_at)}</p>` : ''}
+    ${r.status === 'received' ? `<p class="muted" style="margin:0">נשלח ${fmtTime(r.sent_at)} · התקבל ע״י ${esc(nameOf(map, r.received_by))} · ${fmtTime(r.received_at)}</p>` : ''}
+    ${r.status === 'open' && (r.created_by === me.id || me.role === 'manager') ? '<button class="ghost danger" id="gdel">מחיקת הרשימה</button>' : ''}
+  </div>`; host.append(d); d.close = () => { location.hash = 'goods'; };
+    d.querySelector('[data-close]').textContent = '→ חזרה'; d.querySelector('[data-close]').onclick = () => d.close(); }
   d.addEventListener('close', done);
   const paintList = () => {
     d.querySelector('#picklist').innerHTML = names_.map((n, k) => `<div class="pgroup"><div class="row"><b>${esc(n)}</b>${editable ? `<span class="mv">
@@ -2205,6 +2221,7 @@ async function goodsDialog(id, br, map, done) {
   function bindRows() { d.querySelectorAll('.pickrow').forEach(row => {
     const iid = +row.dataset.it, pk = row.querySelector('.pk'), pq = row.querySelector('.pq'), pm = row.querySelector('.pm');
     const it = (items || []).find(x => x.id === iid) || {};  // מצב מקומי – נשמר גם אחרי הזזת מוצר
+    if (pk) row.onclick = e => { if (!e.target.closest('input,button,label')) pk.click(); };
     if (pk) pk.onchange = async () => { row.classList.toggle('done', pk.checked); touch(); Object.assign(it, { picked: pk.checked, picked_qty: +pq.value, missing: false });
       await sb.from('goods_request_items').update({ picked: pk.checked, picked_qty: +pq.value, missing: false }).eq('id', iid); row.classList.remove('miss'); pm.textContent = 'חסר?'; pm.classList.remove('danger'); };
     if (pq) pq.onchange = () => (it.picked_qty = Math.max(0, +pq.value || 0), sb.from('goods_request_items')).update({ picked_qty: Math.max(0, +pq.value || 0) }).eq('id', iid);
@@ -2523,4 +2540,15 @@ function attDialog(a, map, done) {
     const { error } = await sb.from('attendance').delete().eq('id', a.id);
     error ? err('המחיקה נכשלה') : finish('הרשומה נמחקה');
   };
+}
+
+// ---------- ליקוט בעמוד מלא (במקום חלון קופץ – גלילה רגילה, בלי להיתקע באייפון) ----------
+function openPick(id) { try { sessionStorage.setItem('pick-id', id); } catch {} pickId = id; location.hash = 'pick'; }
+let pickId = null;
+async function viewPick(view) {
+  try { pickId ||= +sessionStorage.getItem('pick-id'); } catch {}
+  if (!pickId) return goTo('goods');
+  const [br, map] = await Promise.all([branches(), names()]);
+  if (currentRoute() !== 'pick') return;
+  await goodsDialog(pickId, br, map, null, view);
 }

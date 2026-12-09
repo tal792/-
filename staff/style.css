@@ -396,3 +396,11 @@ details.fold>summary h2{font-size:1.05rem}
 .pgroup .mv .ghost{min-height:40px;min-width:40px;padding:4px 10px}
 .pgroup .mv .ghost:disabled{opacity:.3}
 .pp-line .up{min-width:40px;min-height:40px;padding:4px 8px;flex:none}
+/* ----- ליקוט בעמוד מלא ----- */
+.pickpage{display:grid;gap:12px}
+.pickpage .picklist{max-height:none;overflow:visible}
+.pickpage .pickrow{grid-template-columns:34px minmax(70px,auto) 1fr 70px auto;padding:10px 0;cursor:pointer;-webkit-user-select:none;user-select:none}
+.pickpage .pickrow input[type=checkbox]{width:28px;height:28px}
+.pickpage .pickrow .pq{min-height:44px}
+.pickpage .pgroup{padding:12px 0}
+.pickpage .pgroup>.row b{font-size:1.05rem}
