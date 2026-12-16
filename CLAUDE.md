@@ -13,6 +13,7 @@
 ## מבנה
 - `staff/` – PWA בלי בנייה: `index.html`, `js/app.js` (כל המסכים), `style.css`, `sw.js` (מטמון + פוש), `config.js`.
   כתובת: https://tal792.github.io/-/staff/
+- `malina/` – קובץ בנוי של אפליקציה נפרדת (המקור בריפו פרטי). לא עורכים ידנית ולא מוחקים.
 - `supabase/migrations/` – תיעוד ה-SQL (כבר הוחל על הפרויקט). `supabase/functions/` – Edge Functions:
   `admin-users` (יצירת/עריכת עובדים), `backup` (גיבוי שבועי, שבת 02:17 UTC, לדלי `backups`, 8 אחרונים; מנהל מוריד/מגבה מסך דוחות), `shift-reminders` (תזכורות משמרת כל 5 דק' + מצב `notify` להתראות מיידיות + `test_user`), `sync-products` (קטלוג מאתר WooCommerce).
   כולן עם Verify JWT כבוי – האימות בקוד (JWT של מנהל או כותרת `x-cron-secret`).
