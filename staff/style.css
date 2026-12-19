@@ -404,3 +404,26 @@ details.fold>summary h2{font-size:1.05rem}
 .pickpage .pickrow .pq{min-height:44px}
 .pickpage .pgroup{padding:12px 0}
 .pickpage .pgroup>.row b{font-size:1.05rem}
+/* ===== משלוחים ===== */
+.seg3{grid-template-columns:repeat(3,1fr)}
+.seg3 button b{font-family:var(--display);margin-inline-start:2px}
+.shiplist{display:grid;gap:10px}
+.shipcard{display:flex;gap:12px;align-items:flex-start;text-align:start;background:var(--surface);border:1px solid var(--line);border-inline-start:6px solid var(--line);
+  border-radius:16px;padding:10px;cursor:pointer;color:var(--ink);width:100%;font:inherit}
+.shipcard.pending{border-inline-start-color:var(--bad)}.shipcard.preparing{border-inline-start-color:var(--warn)}.shipcard.ready{border-inline-start-color:var(--ok)}
+.shipcard img,.shipcard .noimg{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none;background:var(--bg);display:grid;place-items:center;font-size:1.8rem}
+.shipcard .who{display:grid;gap:2px;flex:1;min-width:0}
+.shipcard .who span{font-size:.88rem;color:var(--muted)}
+.shipcard .note{color:var(--ink)!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn.big{min-height:58px;font-size:1.1rem}
+.shipform .shots .shot{width:96px;height:96px}
+.bigshots{display:grid;gap:10px}
+.bigshots img{width:100%;border-radius:14px;border:1px solid var(--line);display:block}
+.shipnote{background:var(--brand-soft);border-radius:12px;padding:12px;white-space:pre-line}
+.shipview h3{font-family:var(--display);font-size:1.05rem;margin:4px 0 0;display:flex;gap:8px;align-items:center}
+.tick{width:36px;height:36px;border-radius:10px;border:2.5px solid var(--brand);background:#fff;color:#fff;font-weight:800;font-size:1.1rem;display:grid;place-items:center;flex:none;cursor:pointer}
+.tick.on{background:var(--ok);border-color:var(--ok)}
+span.tick{cursor:default}
+.stask.done b{color:var(--muted);text-decoration:line-through}
+.shipactions{display:grid;gap:10px}
+.btn:disabled{opacity:.5}
