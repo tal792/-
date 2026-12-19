@@ -20,7 +20,8 @@ Deno.serve(async (req) => {
     const n = body.notify;
     const { data: subs } = await db.from("push_subscriptions").select("*").in("user_id", n.users);
     let ok = 0;
-    await Promise.all((subs ?? []).map(async (s) => {
+    // n.exclude: הטלפון ששלח (למשל משלוח חדש) לא מקבל את ההתראה
+    await Promise.all((subs ?? []).filter((s) => s.endpoint !== n.exclude).map(async (s) => {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           JSON.stringify({ title: n.title, body: n.body, url: n.url || "./#home", tag: `n-${Date.now()}` }));

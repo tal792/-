@@ -2660,7 +2660,8 @@ async function viewShipNew(view) {
       const photos = [];
       for (const x of files) photos.push(await uploadShipPhoto(x.f));
       const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, invoice_no: inv || null, delivery_date: q('sdate').value || null,
-        notes: q('snotes').value.trim() || null, correction_of: corr?.id || null, correction_reason: corr ? q('sreason').value.trim() : null };
+        notes: q('snotes').value.trim() || null, correction_of: corr?.id || null, correction_reason: corr ? q('sreason').value.trim() : null,
+        sent_from: await (async () => { try { return (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint || null; } catch { return null; } })() };
       const { data: sh, error } = await sb.from('shipments').insert(row).select('id').single();
       if (error) throw error;
       if (tasks.length) await sb.from('shipment_tasks').insert(tasks.map(t => ({ ...t, shipment_id: sh.id, created_by: me.id })));
