@@ -58,23 +58,23 @@ const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
-    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['more', '☰', 'עוד'],
+    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
   ],
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['more', '☰', 'עוד'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
   ],
   warehouse: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'], ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'],
-    ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['more', '☰', 'עוד'],
+    ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
   ],
   lead: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['more', '☰', 'עוד'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
   ],
 };
 // 4 לשוניות בלבד; כל השאר דרך "עוד"
-const NAV = { manager: ['home', 'schedule', 'ship', 'tasks', 'more'], employee: ['home', 'shifts', 'ship', 'tasks', 'more'], lead: ['home', 'shifts', 'ship', 'tasks', 'more'], warehouse: ['home', 'ship', 'goods', 'shifts', 'more'] };
+const NAV = { manager: ['home', 'schedule', 'ship', 'chat', 'more'], employee: ['home', 'ship', 'chat', 'shifts', 'more'], lead: ['home', 'ship', 'chat', 'shifts', 'more'], warehouse: ['home', 'ship', 'chat', 'goods', 'more'] };
 const canTasks = () => me.role === 'manager' || me.role === 'lead';
 const isWh = () => me.role === 'warehouse' || me.role === 'manager';
 const COMING = {};
@@ -151,7 +151,7 @@ function renderShell() {
       <div class="hbtns"><button class="ghost" id="bell" aria-label="תזכורות משמרת">🔔</button><button class="ghost" id="logout">יציאה</button></div>
     </header>
     <main id="view"></main>
-    <nav class="nav nav4">${NAV[me.role].map(k => { const [, i, t] = ROUTES[me.role].find(r => r[0] === k), navR = { shipnew: 'ship', shipview: 'ship', pick: 'goods', orders: 'goods' }[route] || route, on = k === (NAV[me.role].includes(navR) ? navR : 'more');
+    <nav class="nav nav4">${NAV[me.role].map(k => { const [, i, t] = ROUTES[me.role].find(r => r[0] === k), navR = { chatroom: 'chat', shipnew: 'ship', shipview: 'ship', pick: 'goods', orders: 'goods' }[route] || route, on = k === (NAV[me.role].includes(navR) ? navR : 'more');
       return `<a href="#${k}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}><span>${i}</span>${t}</a>`; }).join('')}</nav>
     <button class="fab" id="fab" aria-label="הוספה">+</button>`;
   document.getElementById('fab').onclick = fabSheet;
@@ -161,6 +161,7 @@ function renderShell() {
     if (currentRoute() !== 'home') { location.hash = 'home'; setTimeout(go, 900); } else go();
   };
   updateBadge();
+  chatBadge();
   renderView();
 }
 
@@ -169,7 +170,9 @@ function renderView() {
   const old = document.getElementById('view'), view = old.cloneNode(false);
   old.replaceWith(view);
   clearInterval(clockTimer);
-  const fab = document.getElementById('fab'); if (fab) fab.hidden = ['pick', 'shipnew', 'shipview'].includes(currentRoute());
+  const fab = document.getElementById('fab'); if (fab) fab.hidden = ['pick', 'shipnew', 'shipview', 'chat', 'chatroom'].includes(currentRoute());
+  document.body.classList.toggle('inroom', currentRoute() === 'chatroom');
+  if (currentRoute() !== 'chatroom') room = null;
   Promise.resolve(routeTo(currentRoute(), view)).then(() => {
     // גלילה לחלק מבוקש (מ"עוד" או מ-➕), גם אם נטען מעט אחרי
     const id = pendingScroll; if (!id) return; pendingScroll = null;
@@ -190,6 +193,8 @@ function routeTo(route, view) {
   if (route === 'goods') return viewGoods(view);
   if (route === 'more') return viewMore(view);
   if (route === 'pick') return viewPick(view);
+  if (route === 'chat') return viewChat(view);
+  if (route === 'chatroom') return viewRoom(view);
   if (route === 'ship') return viewShip(view);
   if (route === 'shipnew') return viewShipNew(view);
   if (route === 'shipview') return viewShipView(view);
@@ -917,7 +922,7 @@ let liveTimer = null;
 function startLive() {
   sb.removeAllChannels();
   const ch = sb.channel('live');
-  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests', 'shipments', 'shipment_tasks'].forEach(table =>
+  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests', 'shipments', 'shipment_tasks', 'chat_messages', 'chat_members'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
   ch.subscribe();
   // נוכחות בזמן אמת: מי פתח את האפליקציה עכשיו
@@ -951,6 +956,7 @@ async function onlineCard(view) {
   paintOnline();
 }
 function onLive(table, { eventType, new: row }) {
+  if (table.startsWith('chat_')) return onChatLive(table, eventType, row);
   if (eventType === 'INSERT') {
     if (me.role !== 'manager' && table === 'messages') toast('💬 הודעה חדשה מהמנהל');
     if (me.role !== 'manager' && table === 'tasks' && !row.template_id) toast('✅ משימה חדשה: ' + row.title);
@@ -2453,7 +2459,7 @@ function viewMore(view) {
     ? [['goods', '📋', 'סחורה מהמחסן', 'רשימות לליקוט'], ['orders', '🛒', 'הזמנות מספקים', 'ספקים וקטלוג'], ['employees', '👥', 'עובדים', 'הוספה, הרשאות, סניפים'],
        ['reports', '📈', 'דוחות', 'שעות, ביצוע, ייצוא'], ['attendance', '🕒', 'נוכחות', 'עריכת כניסה ויציאה'], ['tasks', '✅', 'משימות', 'יצירה ומעקב'], ['schedule', '🗓️', 'סידור', 'שיבוץ ופרסום']]
     : [['messages', '💬', 'הודעות', ''], ['report', '📣', 'דיווח', 'חוסר · תקלה · סחורה'], ['goods', '📋', 'רשימת סחורה', 'מהמחסן לסניף'],
-       ['shifts:leavef', '🏖️', 'חופש / מחלה', ''], ['shifts:availf', '📅', 'אילוצים', 'עד שלישי בחצות'], ['home:pushcard', '🔔', 'התראות', '']];
+       ['tasks', '✅', 'משימות', ''], ['shifts', '🗓️', 'משמרות', 'שעות ובקשות החלפה'], ['shifts:leavef', '🏖️', 'חופש / מחלה', ''], ['shifts:availf', '📅', 'אילוצים', 'עד שלישי בחצות'], ['home:pushcard', '🔔', 'התראות', '']];
   view.innerHTML = `<section class="tiles">${T.map(([r, i, t, sub]) => `<button class="tile" data-go="${r}" data-tile="${r}"><i>${i}</i>${t}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</section>
     <button class="ghost block" id="mlogout">🚪 יציאה מהחשבון</button>`;
   view.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const [r, sc] = b.dataset.go.split(':'); goTo(r, sc); });
@@ -2730,3 +2736,290 @@ async function viewShipView(view) {
     if (error) { q('svadd').disabled = false; return err('ההוספה נכשלה'); } renderView(); };
   if (q('svadd')) { q('svadd').onclick = add; q('svtask').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }; }
 }
+
+// ================= צ'אט עובדים (בסגנון וואטסאפ) =================
+let room = null;   // { id, ch, members, msgs, urls }
+const NAME_COLORS = ['#B45309', '#0F766E', '#7C3AED', '#BE185D', '#1D4ED8', '#15803D', '#9A3412', '#4338CA'];
+const nameColor = id => NAME_COLORS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % NAME_COLORS.length];
+const chatTime = ts => { const d = todayIL(new Date(ts)), t = todayIL();
+  return d === t ? hm(ts) : d === addDays(t, -1) ? 'אתמול' : `${d.slice(8, 10)}.${d.slice(5, 7)}`; };
+const linkify = t => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+
+async function chatBadge() {
+  const [{ data: un }, { data: mem }] = await Promise.all([sb.rpc('chat_unread'), sb.from('chat_members').select('channel_id, muted').eq('user_id', me.id)]);
+  const muted = new Set((mem || []).filter(m => m.muted).map(m => m.channel_id));
+  const n = (un || []).filter(u => !muted.has(u.channel_id)).reduce((t, u) => t + Number(u.unread), 0);
+  const a = document.querySelector('.nav a[href="#chat"]');
+  if (!a) return;
+  a.querySelector('.badge')?.remove();
+  if (n) a.insertAdjacentHTML('beforeend', `<b class="badge">${n > 99 ? '99+' : n}</b>`);
+}
+
+async function myChannels() {
+  const { data: mem } = await sb.from('chat_members').select('channel_id, muted, last_read_at').eq('user_id', me.id);
+  const ids = (mem || []).map(m => m.channel_id);
+  if (!ids.length) return [];
+  const [{ data: chs }, { data: last }, { data: un }, { data: dmm }, map] = await Promise.all([
+    sb.from('chat_channels').select('*').in('id', ids),
+    sb.from('chat_messages').select('id, channel_id, sender_id, body, photos, kind, created_at').in('channel_id', ids).order('created_at', { ascending: false }).limit(400),
+    sb.rpc('chat_unread'),
+    sb.from('chat_members').select('channel_id, user_id').in('channel_id', ids).neq('user_id', me.id),
+    names()]);
+  return (chs || []).map(c => {
+    const m = mem.find(x => x.channel_id === c.id), lm = (last || []).find(x => x.channel_id === c.id);
+    const other = c.kind === 'dm' ? (dmm || []).find(x => x.channel_id === c.id)?.user_id : null;
+    return { ...c, title: other ? nameOf(map, other) : c.name, other, muted: m?.muted, last: lm, unread: Number((un || []).find(u => u.channel_id === c.id)?.unread || 0) };
+  }).sort((a, b) => (b.last?.created_at || '').localeCompare(a.last?.created_at || '') || a.sort - b.sort);
+}
+const chatAvatar = c => c.kind === 'dm' ? `<span class="cav" style="background:${nameColor(c.other)}">${esc(initials(c.title))}</span>` : `<span class="cav icon">${c.icon}</span>`;
+
+async function viewChat(view) {
+  const [list, map] = await Promise.all([myChannels(), names()]);
+  if (currentRoute() !== 'chat') return;
+  const preview = c => !c.last ? '<i>אין הודעות עדיין</i>' : c.last.kind === 'system' ? esc(c.last.body)
+    : `${c.kind === 'dm' ? (c.last.sender_id === me.id ? '✓ ' : '') : esc((c.last.sender_id === me.id ? 'את/ה' : nameOf(map, c.last.sender_id)).split(' ')[0]) + ': '}${c.last.photos?.length ? '📷 ' : ''}${esc(c.last.body || (c.last.photos?.length ? 'תמונה' : ''))}`;
+  view.innerHTML = `<section class="chathead">
+      <div class="row"><h2>💬 צ׳אט</h2><span class="btns"><button class="ghost" id="cnew" aria-label="צ׳אט חדש">✏️ חדש</button>${me.role === 'manager' ? '<button class="ghost" id="cgroups">⚙️ קבוצות</button>' : ''}</span></div>
+      <input id="csearch" type="search" placeholder="🔍 חיפוש בהודעות" autocomplete="off"></section>
+    <section class="chatlist" id="clist">${list.map(c => `<button class="crow" data-ch="${c.id}">${chatAvatar(c)}
+      <span class="cmid"><b>${esc(c.title)}</b><span class="cprev">${preview(c)}</span></span>
+      <span class="cend"><time class="${c.unread && !c.muted ? 'hot' : ''}">${c.last ? chatTime(c.last.created_at) : ''}</time>
+        ${c.unread ? `<b class="cbadge ${c.muted ? 'mut' : ''}">${c.unread}</b>` : c.muted ? '<span class="muted">🔕</span>' : ''}</span></button>`).join('')
+      || '<p class="muted" style="padding:16px">אין עדיין שיחות</p>'}</section>
+    <section class="chatlist" id="cresults" hidden></section>`;
+  view.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => openRoom(+b.dataset.ch));
+  view.querySelector('#cnew').onclick = () => newChatDialog(map);
+  view.querySelector('#cgroups')?.addEventListener('click', () => groupsDialog(map));
+  let t;
+  view.querySelector('#csearch').oninput = e => { clearTimeout(t); const q = e.target.value.trim(); t = setTimeout(() => chatSearch(view, q, list, map), 300); };
+}
+
+async function chatSearch(view, q, list, map) {
+  const res = view.querySelector('#cresults'), cl = view.querySelector('#clist');
+  if (q.length < 2) { res.hidden = true; cl.hidden = false; return; }
+  const { data } = await sb.from('chat_messages').select('id, channel_id, sender_id, body, created_at').ilike('body', `%${q}%`).order('created_at', { ascending: false }).limit(40);
+  cl.hidden = true; res.hidden = false;
+  const hl = s => esc(s).replace(new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+  res.innerHTML = (data || []).length ? data.map(m => { const c = list.find(x => x.id === m.channel_id);
+    return `<button class="crow" data-ch="${m.channel_id}">${c ? chatAvatar(c) : '<span class="cav icon">💬</span>'}<span class="cmid"><b>${esc(c?.title || '')}</b>
+      <span class="cprev">${esc(nameOf(map, m.sender_id).split(' ')[0])}: ${hl(m.body)}</span></span><span class="cend"><time>${chatTime(m.created_at)}</time></span></button>`; }).join('')
+    : '<p class="muted" style="padding:16px">לא נמצאו הודעות</p>';
+  res.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => openRoom(+b.dataset.ch));
+}
+
+function openRoom(id) { try { sessionStorage.setItem('chat-id', id); } catch {} room = { id }; goTo('chatroom'); }
+
+function newChatDialog(map) {
+  const ppl = Object.values(map).filter(p => p.active && p.id !== me.id);
+  const d = openDialog(`<div class="card"><div class="row"><h2>צ׳אט חדש</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <div class="list">${ppl.map(p => `<button class="item" data-dm="${p.id}"><span class="cav" style="background:${nameColor(p.id)}">${esc(initials(p.full_name))}</span>
+      <span class="who"><b>${esc(p.full_name)}</b></span></button>`).join('')}</div></div>`);
+  d.querySelectorAll('[data-dm]').forEach(b => b.onclick = async () => {
+    b.disabled = true; const { data, error } = await sb.rpc('open_dm', { p_other: b.dataset.dm });
+    d.close(); if (error) return toast('לא ניתן לפתוח צ׳אט'); openRoom(data);
+  });
+}
+
+async function groupsDialog(map) {
+  const [{ data: chs }, { data: mem }] = await Promise.all([sb.from('chat_channels').select('*').neq('kind', 'dm').order('sort'), sb.from('chat_members').select('channel_id, user_id')]);
+  const ppl = Object.values(map).filter(p => p.active);
+  const d = openDialog(`<div class="card"><div class="row"><h2>⚙️ קבוצות</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+    <div class="list">${(chs || []).map(c => `<button class="item" data-g="${c.id}"><span class="cav icon">${c.icon}</span><span class="who"><b>${esc(c.name)}</b>
+      <span>${(mem || []).filter(m => m.channel_id === c.id).length} חברים${c.kind === 'announce' ? ' · רק מנהל כותב' : ''}</span></span></button>`).join('')}</div>
+    <button class="btn sun" data-g="new">+ קבוצה חדשה</button></div>`);
+  d.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+    const c = b.dataset.g === 'new' ? null : chs.find(x => x.id == b.dataset.g), cur = new Set((mem || []).filter(m => m.channel_id === c?.id).map(m => m.user_id));
+    d.querySelector('.card').innerHTML = `<div class="row"><h2>${c ? 'עריכת קבוצה' : 'קבוצה חדשה'}</h2><button type="button" class="ghost" id="gx">סגירה</button></div>
+      <div class="grid2"><label for="gname">שם<input id="gname" value="${esc(c?.name || '')}" required></label><label for="gicon">אייקון<input id="gicon" value="${esc(c?.icon || '💬')}" maxlength="4"></label></div>
+      <b>חברים</b><div class="list">${ppl.map(p => `<label class="check" for="gm-${p.id}"><input type="checkbox" id="gm-${p.id}" value="${p.id}" ${!c || cur.has(p.id) ? 'checked' : ''}> ${esc(p.full_name)}</label>`).join('')}</div>
+      <label class="check" for="gauto"><input type="checkbox" id="gauto" ${!c || c.auto_join ? 'checked' : ''}> עובדים חדשים מצטרפים אוטומטית</label>
+      <button class="btn" id="gsave">שמירה</button>`;
+    d.querySelector('#gx').onclick = () => d.close();
+    d.querySelector('#gsave').onclick = async () => {
+      const name = d.querySelector('#gname').value.trim(); if (!name) return toast('צריך שם לקבוצה');
+      const row = { name, icon: d.querySelector('#gicon').value.trim() || '💬', auto_join: d.querySelector('#gauto').checked };
+      let id = c?.id;
+      if (c) await sb.from('chat_channels').update(row).eq('id', id);
+      else ({ data: { id } = {} } = await sb.from('chat_channels').insert({ ...row, kind: 'group', created_by: me.id }).select('id').single());
+      if (!id) return toast('השמירה נכשלה');
+      const want = [...d.querySelectorAll('.list input:checked')].map(i => i.value);
+      const add = want.filter(u => !cur.has(u)), del = [...cur].filter(u => !want.includes(u));
+      if (add.length) await sb.from('chat_members').insert(add.map(u => ({ channel_id: id, user_id: u })));
+      if (del.length) await sb.from('chat_members').delete().eq('channel_id', id).in('user_id', del);
+      d.close(); toast('הקבוצה נשמרה'); renderView();
+    };
+  });
+}
+
+// ---------- מסך שיחה ----------
+async function viewRoom(view) {
+  let id = room?.id; try { id ||= +sessionStorage.getItem('chat-id'); } catch {}
+  if (!id) return goTo('chat');
+  const [map, { data: ch }, { data: members }, { data: msgs }] = await Promise.all([names(),
+    sb.from('chat_channels').select('*').eq('id', id).maybeSingle(),
+    sb.from('chat_members').select('*').eq('channel_id', id),
+    sb.from('chat_messages').select('*').eq('channel_id', id).order('created_at', { ascending: false }).limit(80)]);
+  if (currentRoute() !== 'chatroom') return;
+  if (!ch) return goTo('chat');
+  const other = ch.kind === 'dm' ? (members || []).find(m => m.user_id !== me.id)?.user_id : null;
+  room = { id, ch, map, other, members: members || [], msgs: (msgs || []).reverse(), urls: {}, reply: null, mentions: new Map(), older: (msgs || []).length === 80 };
+  room.urls = await photoUrls(room.msgs.flatMap(m => m.photos));
+  const mine = room.members.find(m => m.user_id === me.id);
+  const canWrite = ch.kind !== 'announce' || me.role === 'manager';
+  const title = other ? nameOf(map, other) : `${ch.icon} ${ch.name}`;
+  view.innerHTML = `<header class="roomhead"><button class="ghost back" id="rback" aria-label="חזרה">→</button>
+      ${other ? `<span class="cav" style="background:${nameColor(other)}">${esc(initials(title))}</span>` : `<span class="cav icon">${ch.icon}</span>`}
+      <span class="rtitle"><b>${esc(other ? title : ch.name)}</b><small>${other ? 'צ׳אט פרטי' : room.members.map(m => nameOf(map, m.user_id).split(' ')[0]).join(', ')}</small></span>
+      <button class="ghost" id="rmute" aria-label="השתקה">${mine?.muted ? '🔕' : '🔔'}</button></header>
+    <div class="roomwall"><div class="msgs" id="msgs"></div></div>
+    ${canWrite ? `<div class="composer" id="comp">
+      <div class="replybar" id="replybar" hidden></div>
+      <div class="mentionbox" id="mbox" hidden></div>
+      <div class="cbar"><label class="cbtn" for="rfile" aria-label="תמונה">📷</label><input id="rfile" type="file" accept="image/*" multiple hidden>
+        <textarea id="rtext" rows="1" placeholder="הודעה"></textarea>
+        <button class="sendbtn" id="rsend" aria-label="שליחה">➤</button></div>
+      <div class="shots" id="rshots" hidden></div></div>`
+      : '<div class="composer ro">📢 רק מנהל יכול לכתוב בערוץ הזה</div>'}`;
+  view.querySelector('#rback').onclick = () => goTo('chat');
+  view.querySelector('#rmute').onclick = async e => {
+    const m = !mine?.muted; await sb.from('chat_members').update({ muted: m }).eq('channel_id', id).eq('user_id', me.id);
+    if (mine) mine.muted = m; e.target.textContent = m ? '🔕' : '🔔'; toast(m ? 'השיחה הושתקה' : 'ההתראות הופעלו'); chatBadge();
+  };
+  paintMsgs(true);
+  markRead();
+  if (canWrite) bindComposer(view);
+}
+
+function bubble(m) {
+  const { map, urls } = room;
+  if (m.kind === 'system') return `<div class="sysmsg" data-mid="${m.id}">${esc(m.body)}${m.shipment_id ? ` · <a href="#" data-sopen="${m.shipment_id}">פתיחה</a>` : ''}<time>${hm(m.created_at)}</time></div>`;
+  const mineMsg = m.sender_id === me.id, rep = m.reply_to ? room.msgs.find(x => x.id === m.reply_to) : null;
+  const others = room.members.filter(x => x.user_id !== me.id);
+  const read = mineMsg && others.length && others.every(x => x.last_read_at >= m.created_at);
+  const text = linkify(m.body || '').replace(/@([^\s@<]+(?: [^\s@<]+)?)/g, (s, n) => room.members.some(x => nameOf(map, x.user_id) === n || nameOf(map, x.user_id).startsWith(n)) ? `<b class="ment">${s}</b>` : s);
+  return `<div class="bub ${mineMsg ? 'me' : 'them'}" data-mid="${m.id}">
+    ${!mineMsg && room.ch.kind !== 'dm' ? `<b class="bname" style="color:${nameColor(m.sender_id)}">${esc(nameOf(map, m.sender_id))}</b>` : ''}
+    ${rep ? `<div class="bquote" data-jump="${rep.id}"><b style="color:${nameColor(rep.sender_id)}">${esc(rep.sender_id === me.id ? 'את/ה' : nameOf(map, rep.sender_id))}</b><span>${rep.photos?.length ? '📷 ' : ''}${esc((rep.body || 'תמונה').slice(0, 90))}</span></div>` : ''}
+    ${m.photos?.length ? `<div class="bphotos n${Math.min(m.photos.length, 4)}">${m.photos.map(p => urls[p] ? `<a href="${esc(urls[p])}" target="_blank" rel="noopener"><img src="${esc(urls[p])}" alt="" loading="lazy"></a>` : '<span class="ph">📷</span>').join('')}</div>` : ''}
+    ${m.body ? `<div class="btext">${text}</div>` : ''}
+    <span class="bmeta">${hm(m.created_at)}${mineMsg ? `<i class="ticks ${read ? 'read' : ''}">✓✓</i>` : ''}</span></div>`;
+}
+
+function paintMsgs(toBottom) {
+  const box = document.getElementById('msgs'); if (!box || !room) return;
+  let lastDay = '';
+  box.innerHTML = (room.older ? '<button class="ghost loadold" id="rold">הודעות קודמות</button>' : '') + room.msgs.map(m => {
+    const d = dayHead(m.created_at), chip = d !== lastDay ? `<div class="daychip">${d}</div>` : ''; lastDay = d; return chip + bubble(m); }).join('')
+    || '<div class="daychip">אין הודעות עדיין – כתבו משהו 👋</div>';
+  box.querySelector('#rold')?.addEventListener('click', loadOlder);
+  box.querySelectorAll('[data-sopen]').forEach(a => a.onclick = e => { e.preventDefault(); openShip(+a.dataset.sopen); });
+  box.querySelectorAll('[data-jump]').forEach(q => q.onclick = e => { e.stopPropagation(); const t = box.querySelector(`[data-mid="${q.dataset.jump}"]`);
+    if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.add('flashb'); setTimeout(() => t.classList.remove('flashb'), 1200); } });
+  bindBubbles(box);
+  if (toBottom) requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+}
+async function loadOlder() {
+  const first = room.msgs[0]; if (!first) return;
+  const { data } = await sb.from('chat_messages').select('*').eq('channel_id', room.id).lt('created_at', first.created_at).order('created_at', { ascending: false }).limit(80);
+  Object.assign(room.urls, await photoUrls((data || []).flatMap(m => m.photos)));
+  room.msgs = [...(data || []).reverse(), ...room.msgs]; room.older = (data || []).length === 80;
+  const h = document.body.scrollHeight; paintMsgs(false); window.scrollTo(0, document.body.scrollHeight - h);
+}
+
+// החלקה ימינה/שמאלה = תגובה; לחיצה = תפריט (תגובה, העתקה)
+function bindBubbles(box) {
+  box.querySelectorAll('.bub').forEach(b => {
+    let x0 = null, dx = 0;
+    b.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; dx = 0; }, { passive: true });
+    b.addEventListener('touchmove', e => { if (x0 === null) return; dx = e.touches[0].clientX - x0; if (Math.abs(dx) > 8) b.style.transform = `translateX(${Math.max(-70, Math.min(70, dx))}px)`; }, { passive: true });
+    b.addEventListener('touchend', () => { b.style.transform = ''; if (Math.abs(dx) > 55) setReply(+b.dataset.mid); x0 = null; });
+    b.addEventListener('click', e => { if (e.target.closest('a,.bquote')) return; bubbleMenu(+b.dataset.mid, b); });
+  });
+}
+function bubbleMenu(mid, el) {
+  document.querySelector('.bmenu')?.remove();
+  const m = room.msgs.find(x => x.id === mid); if (!m) return;
+  const canWrite = !!document.getElementById('comp');
+  el.insertAdjacentHTML('afterend', `<div class="bmenu ${el.classList.contains('me') ? 'me' : ''}">${canWrite ? '<button data-a="reply">↩️ תגובה</button>' : ''}
+    ${m.body ? '<button data-a="copy">📋 העתקה</button>' : ''}<button data-a="x">✕</button></div>`);
+  const menu = el.nextElementSibling;
+  menu.onclick = async e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; menu.remove();
+    if (a === 'reply') setReply(mid);
+    if (a === 'copy') { try { await navigator.clipboard.writeText(m.body); toast('הועתק'); } catch { toast('לא ניתן להעתיק'); } } };
+}
+function setReply(mid) {
+  const m = room.msgs.find(x => x.id === mid), bar = document.getElementById('replybar'); if (!m || !bar) return;
+  room.reply = mid; bar.hidden = false;
+  bar.innerHTML = `<div class="bquote"><b style="color:${nameColor(m.sender_id)}">${esc(m.sender_id === me.id ? 'את/ה' : nameOf(room.map, m.sender_id))}</b><span>${esc((m.body || '📷 תמונה').slice(0, 90))}</span></div><button class="ghost" id="rx" aria-label="ביטול">✕</button>`;
+  bar.querySelector('#rx').onclick = () => { room.reply = null; bar.hidden = true; };
+  document.getElementById('rtext')?.focus();
+}
+
+function bindComposer(view) {
+  const ta = view.querySelector('#rtext'), files = [], mbox = view.querySelector('#mbox'), shots = view.querySelector('#rshots');
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; };
+  const paintShots = () => { shots.hidden = !files.length;
+    shots.innerHTML = files.map((f, i) => `<span class="shot"><img src="${f.url}" alt=""><button type="button" data-rmf="${i}" aria-label="הסרה">✕</button></span>`).join('');
+    shots.querySelectorAll('[data-rmf]').forEach(b => b.onclick = () => { files.splice(+b.dataset.rmf, 1); paintShots(); }); };
+  view.querySelector('#rfile').onchange = e => { for (const f of e.target.files) files.push({ f, url: URL.createObjectURL(f) }); e.target.value = ''; paintShots(); };
+  // תיוג: @ ואז שם
+  ta.oninput = () => {
+    grow();
+    const before = ta.value.slice(0, ta.selectionStart), mm = before.match(/@([^\s@]*)$/);
+    const cands = mm ? room.members.filter(x => x.user_id !== me.id).map(x => ({ id: x.user_id, n: nameOf(room.map, x.user_id) })).filter(c => c.n.includes(mm[1])).slice(0, 6) : [];
+    mbox.hidden = !cands.length;
+    mbox.innerHTML = cands.map(c => `<button type="button" data-mu="${c.id}" data-mn="${esc(c.n)}"><span class="cav sm" style="background:${nameColor(c.id)}">${esc(initials(c.n))}</span>${esc(c.n)}</button>`).join('');
+    mbox.querySelectorAll('[data-mu]').forEach(b => b.onclick = () => {
+      const pos = ta.selectionStart, start = ta.value.slice(0, pos).lastIndexOf('@');
+      ta.value = ta.value.slice(0, start) + '@' + b.dataset.mn + ' ' + ta.value.slice(pos);
+      room.mentions.set(b.dataset.mu, b.dataset.mn); mbox.hidden = true; ta.focus(); grow();
+    });
+  };
+  ta.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } };
+  const send = async () => {
+    const body = ta.value.trim(); if (!body && !files.length) return;
+    const btn = view.querySelector('#rsend'); btn.disabled = true;
+    try {
+      const photos = [];
+      for (const x of files) { const blob = await compressImage(x.f), path = `${me.id}/chat/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+        const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' }); if (error) throw error; photos.push(path); }
+      const mentions = [...room.mentions].filter(([, n]) => body.includes('@' + n)).map(([id]) => id);
+      let sent_from = null; try { sent_from = (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint || null; } catch {}
+      const { data: msg, error } = await sb.from('chat_messages').insert({ channel_id: room.id, sender_id: me.id, body: body || null, photos, reply_to: room.reply, mentions, sent_from }).select('*').single();
+      if (error) throw error;
+      ta.value = ''; grow(); files.length = 0; paintShots(); room.mentions.clear(); room.reply = null; view.querySelector('#replybar').hidden = true;
+      addMsg(msg, true);
+    } catch { toast('השליחה נכשלה. נסו שוב.'); }
+    btn.disabled = false; ta.focus();
+  };
+  view.querySelector('#rsend').onclick = send;
+}
+
+async function addMsg(m, own) {
+  if (!room || room.msgs.some(x => x.id === m.id)) return;
+  if (m.photos?.length) Object.assign(room.urls, await photoUrls(m.photos));
+  const near = window.innerHeight + window.scrollY > document.body.scrollHeight - 220;
+  room.msgs.push(m); paintMsgs(own || near);
+}
+let readTimer;
+function markRead() {
+  clearTimeout(readTimer);
+  readTimer = setTimeout(async () => { if (!room) return;
+    await sb.from('chat_members').update({ last_read_at: new Date().toISOString() }).eq('channel_id', room.id).eq('user_id', me.id); chatBadge(); }, 400);
+}
+function onChatLive(table, eventType, row) {
+  if (table === 'chat_messages' && eventType === 'INSERT') {
+    if (room && row.channel_id === room.id && currentRoute() === 'chatroom') { addMsg(row, row.sender_id === me.id); if (document.visibilityState === 'visible') markRead(); return; }
+    chatBadge();
+    if (currentRoute() === 'chat') renderView();
+  }
+  if (table === 'chat_members' && room && row.channel_id === room.id) {
+    const m = room.members.find(x => x.user_id === row.user_id); if (m) { Object.assign(m, row); paintTicks(); }
+  }
+}
+function paintTicks() {
+  const others = room.members.filter(x => x.user_id !== me.id);
+  document.querySelectorAll('.bub.me').forEach(b => { const m = room.msgs.find(x => x.id === +b.dataset.mid); const t = b.querySelector('.ticks');
+    if (m && t) t.classList.toggle('read', others.length > 0 && others.every(x => x.last_read_at >= m.created_at)); });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && room && currentRoute() === 'chatroom') markRead(); });

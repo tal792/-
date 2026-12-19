@@ -427,3 +427,75 @@ span.tick{cursor:default}
 .stask.done b{color:var(--muted);text-decoration:line-through}
 .shipactions{display:grid;gap:10px}
 .btn:disabled{opacity:.5}
+
+/* ===== צ'אט בסגנון וואטסאפ ===== */
+.chathead{display:grid;gap:10px}
+.chathead h2{font-size:1.4rem}
+.chathead .btns{display:flex;gap:6px}
+.chathead input{border-radius:999px;background:var(--surface)}
+.chatlist{display:grid;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.crow{display:flex;align-items:center;gap:12px;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:none;width:100%;text-align:start;font:inherit;color:var(--ink);cursor:pointer;min-height:72px}
+.crow:last-child{border-bottom:0}
+.crow:active{background:var(--bg)}
+.cav{width:50px;height:50px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-family:var(--display);font-weight:700;font-size:1.05rem}
+.cav.icon{background:var(--brand-soft);font-size:1.5rem}
+.cav.sm{width:28px;height:28px;font-size:.75rem}
+.cmid{flex:1;min-width:0;display:grid;gap:2px}
+.cmid b{font-size:1.05rem}
+.cprev{color:var(--muted);font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cprev mark{background:var(--sun);border-radius:3px}
+.cend{display:grid;justify-items:end;gap:4px;flex:none}
+.cend time{font-size:.78rem;color:var(--muted)}
+.cend time.hot{color:var(--brand);font-weight:700}
+.cbadge{min-width:22px;height:22px;border-radius:999px;background:var(--brand);color:#fff;font-size:.78rem;display:grid;place-items:center;padding:0 6px}
+.cbadge.mut{background:#A8A29E}
+/* מסך שיחה: מסך מלא, בלי תפריט תחתון */
+body.inroom .top,body.inroom .nav{display:none}
+body.inroom main{padding:0 0 calc(env(safe-area-inset-bottom,0px) + 76px);max-width:820px;gap:0}
+.roomhead{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;display:flex;align-items:center;gap:10px;background:var(--brand);color:#fff;
+  padding:8px max(10px,env(safe-area-inset-right,0px)) 8px max(10px,env(safe-area-inset-left,0px))}
+.roomhead .ghost{color:#fff;border-color:transparent;min-width:44px;font-size:1.2rem}
+.roomhead .cav{width:40px;height:40px;font-size:.95rem}
+.rtitle{flex:1;min-width:0;display:grid}
+.rtitle small{opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.78rem}
+.roomwall{min-height:calc(100dvh - 140px);background-color:#F3E9DF;
+  background-image:radial-gradient(rgba(194,65,12,.06) 2px,transparent 2px),radial-gradient(rgba(194,65,12,.04) 2px,transparent 2px);
+  background-size:28px 28px;background-position:0 0,14px 14px;padding:10px max(10px,env(safe-area-inset-right,0px)) 10px max(10px,env(safe-area-inset-left,0px))}
+.msgs{display:flex;flex-direction:column;gap:4px}
+.daychip{align-self:center;background:#FFFBF7;color:var(--muted);font-size:.8rem;padding:4px 12px;border-radius:8px;margin:8px 0;box-shadow:0 1px 1px rgba(0,0,0,.06)}
+.sysmsg{align-self:center;background:#FEF3C7;color:#78350F;font-size:.85rem;padding:6px 12px;border-radius:10px;max-width:90%;text-align:center;margin:4px 0}
+.sysmsg time{margin-inline-start:8px;opacity:.7;font-size:.75rem}
+.bub{max-width:80%;padding:6px 9px 18px;border-radius:12px;position:relative;box-shadow:0 1px 1px rgba(0,0,0,.08);transition:transform .15s;word-wrap:break-word;overflow-wrap:anywhere;min-width:84px}
+.bub.them{align-self:flex-start;background:#fff;border-start-start-radius:3px}
+.bub.me{align-self:flex-end;background:#FFE2C7;border-start-end-radius:3px}
+.bub.flashb{box-shadow:0 0 0 3px var(--sun)}
+.bname{display:block;font-size:.85rem;margin-bottom:2px}
+.btext{white-space:pre-wrap;line-height:1.4}
+.btext a{color:#1D4ED8}
+.ment{color:var(--brand-strong)}
+.bmeta{position:absolute;inset-inline-end:8px;bottom:3px;font-size:.7rem;color:#78716C;display:flex;gap:3px;align-items:center}
+.ticks{font-style:normal;letter-spacing:-3px;color:#A8A29E;font-size:.78rem}
+.ticks.read{color:#2563EB}
+.bquote{background:rgba(0,0,0,.05);border-inline-start:4px solid var(--brand);border-radius:8px;padding:4px 8px;margin-bottom:4px;display:grid;font-size:.85rem;cursor:pointer}
+.bquote span{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bphotos{display:grid;gap:3px;margin:-2px -5px 4px;border-radius:10px;overflow:hidden}
+.bphotos.n2,.bphotos.n3,.bphotos.n4{grid-template-columns:1fr 1fr}
+.bphotos img{width:100%;max-height:300px;object-fit:cover;display:block}
+.bphotos.n2 img,.bphotos.n3 img,.bphotos.n4 img{height:130px}
+.bmenu{display:flex;gap:6px;align-self:flex-start;margin:-2px 0 4px}
+.bmenu.me{align-self:flex-end}
+.bmenu button{border:0;background:#fff;border-radius:999px;padding:8px 12px;font:inherit;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.15);cursor:pointer;min-height:40px}
+.loadold{align-self:center;margin-bottom:6px}
+.composer{position:fixed;inset:auto 0 0;z-index:6;background:#F3E9DF;padding:6px max(8px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 8px) max(8px,env(safe-area-inset-left,0px));display:grid;gap:6px;max-width:820px;margin:0 auto}
+.composer.ro{text-align:center;color:var(--muted);font-weight:600;padding-block:14px}
+.cbar{display:flex;align-items:flex-end;gap:6px}
+.cbar textarea{flex:1;min-height:46px;max-height:140px;border-radius:24px;padding:11px 16px;resize:none;background:#fff;border:0;box-shadow:0 1px 1px rgba(0,0,0,.08);line-height:1.35}
+.cbtn{width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:1.3rem;cursor:pointer;flex:none;box-shadow:0 1px 1px rgba(0,0,0,.08)}
+.sendbtn{width:48px;height:48px;border-radius:50%;border:0;background:var(--brand);color:#fff;font-size:1.25rem;flex:none;cursor:pointer;transform:scaleX(-1)}
+.sendbtn:disabled{opacity:.6}
+.replybar{display:flex;align-items:center;gap:6px;background:#fff;border-radius:12px;padding:6px}
+.replybar .bquote{flex:1;margin:0}
+.mentionbox{display:grid;background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);overflow:hidden}
+.mentionbox button{display:flex;gap:8px;align-items:center;border:0;background:none;padding:10px 12px;font:inherit;text-align:start;cursor:pointer;border-bottom:1px solid var(--line)}
+.composer .shots{padding:0 4px}
+.composer .shots .shot{width:64px;height:64px}
