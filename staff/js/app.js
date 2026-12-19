@@ -63,19 +63,19 @@ const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
-    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
+    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['more', '☰', 'עוד'],
   ],
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['more', '☰', 'עוד'],
   ],
   warehouse: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'], ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'],
-    ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
+    ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['more', '☰', 'עוד'],
   ],
   lead: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['more', '☰', 'עוד'],
+    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['more', '☰', 'עוד'],
   ],
 };
 // 4 לשוניות בלבד; כל השאר דרך "עוד"
@@ -156,7 +156,7 @@ function renderShell() {
       <div class="hbtns"><button class="ghost" id="bell" aria-label="תזכורות משמרת">🔔</button><button class="ghost" id="logout">יציאה</button></div>
     </header>
     <main id="view"></main>
-    <nav class="nav nav4">${NAV[me.role].map(k => { const [, i, t] = ROUTES[me.role].find(r => r[0] === k), navR = { chatroom: 'chat', shipnew: 'ship', shipview: 'ship', pick: 'goods', orders: 'goods' }[route] || route, on = k === (NAV[me.role].includes(navR) ? navR : 'more');
+    <nav class="nav nav4">${NAV[me.role].map(k => { const [, i, t] = ROUTES[me.role].find(r => r[0] === k), navR = { chatroom: 'chat', chatinfo: 'chat', shipnew: 'ship', shipview: 'ship', pick: 'goods', orders: 'goods' }[route] || route, on = k === (NAV[me.role].includes(navR) ? navR : 'more');
       return `<a href="#${k}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}><span>${i}</span>${t}</a>`; }).join('')}</nav>
     <button class="fab" id="fab" aria-label="הוספה">+</button>`;
   document.getElementById('fab').onclick = fabSheet;
@@ -175,8 +175,8 @@ function renderView() {
   const old = document.getElementById('view'), view = old.cloneNode(false);
   old.replaceWith(view);
   clearInterval(clockTimer);
-  const fab = document.getElementById('fab'); if (fab) fab.hidden = ['pick', 'shipnew', 'shipview', 'chat', 'chatroom'].includes(currentRoute());
-  document.body.classList.toggle('inroom', currentRoute() === 'chatroom');
+  const fab = document.getElementById('fab'); if (fab) fab.hidden = ['pick', 'shipnew', 'shipview', 'chat', 'chatroom', 'chatinfo'].includes(currentRoute());
+  document.body.classList.toggle('inroom', ['chatroom', 'chatinfo'].includes(currentRoute()));
   if (currentRoute() !== 'chatroom') room = null;
   Promise.resolve(routeTo(currentRoute(), view)).then(() => {
     // גלילה לחלק מבוקש (מ"עוד" או מ-➕), גם אם נטען מעט אחרי
@@ -200,6 +200,7 @@ function routeTo(route, view) {
   if (route === 'pick') return viewPick(view);
   if (route === 'chat') return viewChat(view);
   if (route === 'chatroom') return viewRoom(view);
+  if (route === 'chatinfo') return viewChatInfo(view);
   if (route === 'ship') return viewShip(view);
   if (route === 'shipnew') return viewShipNew(view);
   if (route === 'shipview') return viewShipView(view);
@@ -2867,14 +2868,14 @@ async function viewRoom(view) {
   if (currentRoute() !== 'chatroom') return;
   if (!ch) return goTo('chat');
   const other = ch.kind === 'dm' ? (members || []).find(m => m.user_id !== me.id)?.user_id : null;
-  room = { id, ch, map, other, members: members || [], msgs: (msgs || []).reverse(), urls: {}, reply: null, mentions: new Map(), older: (msgs || []).length === 80 };
+  room = { id, ch, map, other, members: (members || []).filter(m => map[m.user_id] || m.user_id === me.id), msgs: (msgs || []).reverse(), urls: {}, reply: null, mentions: new Map(), older: (msgs || []).length === 80 };
   room.urls = await photoUrls(room.msgs.flatMap(m => m.photos));
   const mine = room.members.find(m => m.user_id === me.id);
   const canWrite = ch.kind !== 'announce' || me.role === 'manager';
   const title = other ? nameOf(map, other) : `${ch.icon} ${ch.name}`;
   view.innerHTML = `<header class="roomhead"><button class="ghost back" id="rback" aria-label="חזרה">→</button>
       ${other ? `<span class="cav" style="background:${nameColor(other)}">${esc(initials(title))}</span>` : `<span class="cav icon">${ch.icon}</span>`}
-      <span class="rtitle"><b>${esc(other ? title : ch.name)}</b><small>${other ? 'צ׳אט פרטי' : room.members.map(m => nameOf(map, m.user_id).split(' ')[0]).join(', ')}</small></span>
+      <button class="rtitle" id="rinfo" aria-label="פרטי הקבוצה"><b>${esc(other ? title : ch.name)}</b><small>${other ? 'לחצו לפרטים' : room.members.map(m => m.user_id === me.id ? 'את/ה' : nameOf(map, m.user_id).split(' ')[0]).join(', ')}</small></button>
       <button class="ghost" id="rmute" aria-label="השתקה">${mine?.muted ? '🔕' : '🔔'}</button></header>
     <div class="roomwall"><div class="msgs" id="msgs"></div></div>
     ${canWrite ? `<div class="composer" id="comp">
@@ -2886,6 +2887,8 @@ async function viewRoom(view) {
       <div class="shots" id="rshots" hidden></div></div>`
       : '<div class="composer ro">📢 רק מנהל יכול לכתוב בערוץ הזה</div>'}`;
   view.querySelector('#rback').onclick = () => goTo('chat');
+  view.querySelector('#rinfo').onclick = () => goTo('chatinfo');
+  view.querySelector('.roomhead .cav').onclick = () => goTo('chatinfo');
   view.querySelector('#rmute').onclick = async e => {
     const m = !mine?.muted; await sb.from('chat_members').update({ muted: m }).eq('channel_id', id).eq('user_id', me.id);
     if (mine) mine.muted = m; e.target.textContent = m ? '🔕' : '🔔'; toast(m ? 'השיחה הושתקה' : 'ההתראות הופעלו'); chatBadge();
@@ -3028,3 +3031,75 @@ function paintTicks() {
     if (m && t) t.classList.toggle('read', others.length > 0 && others.every(x => x.last_read_at >= m.created_at)); });
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && room && currentRoute() === 'chatroom') markRead(); });
+
+// ---------- פרטי קבוצה / איש קשר (כמו בוואטסאפ) ----------
+async function viewChatInfo(view) {
+  let id = room?.id; try { id ||= +sessionStorage.getItem('chat-id'); } catch {}
+  if (!id) return goTo('chat');
+  const [map, { data: ch }, { data: mem }, { data: pics }] = await Promise.all([names(),
+    sb.from('chat_channels').select('*').eq('id', id).maybeSingle(),
+    sb.from('chat_members').select('*').eq('channel_id', id),
+    sb.from('chat_messages').select('photos, created_at').eq('channel_id', id).neq('photos', '{}').order('created_at', { ascending: false }).limit(30)]);
+  if (currentRoute() !== 'chatinfo') return;
+  if (!ch) return goTo('chat');
+  const members = (mem || []).filter(m => map[m.user_id] || m.user_id === me.id);
+  const mine = members.find(m => m.user_id === me.id), mgr = me.role === 'manager', dm = ch.kind === 'dm';
+  const other = dm ? members.find(m => m.user_id !== me.id)?.user_id : null;
+  const photos = (pics || []).flatMap(x => x.photos).slice(0, 18), urls = await photoUrls(photos);
+  const canManage = mgr && !dm;
+  const KIND = { group: 'קבוצה', announce: 'ערוץ הודעות – רק מנהל כותב', shipments: 'ערוץ משלוחים אוטומטי' };
+  view.innerHTML = `<header class="roomhead"><button class="ghost back" id="iback" aria-label="חזרה">→</button><span class="rtitle"><b>${dm ? 'פרטי איש קשר' : 'פרטי הקבוצה'}</b></span></header>
+    <div class="infopage">
+      <section class="infotop">
+        ${dm ? `<span class="cav xl" style="background:${nameColor(other)}">${esc(initials(nameOf(map, other)))}</span>` : `<span class="cav xl icon">${ch.icon}</span>`}
+        <h2>${esc(dm ? nameOf(map, other) : ch.name)}</h2>
+        <p class="muted" style="margin:0">${dm ? 'צ׳אט פרטי' : `${KIND[ch.kind] || 'קבוצה'} · ${members.length} משתתפים`}</p>
+        ${canManage ? '<button class="ghost" id="iedit">✏️ שינוי שם ואייקון</button>' : ''}
+      </section>
+      ${photos.length ? `<section class="infocard"><div class="row"><b>תמונות</b><span class="muted">${photos.length}</span></div>
+        <div class="mediagrid">${photos.map(p => urls[p] ? `<a href="${esc(urls[p])}" target="_blank" rel="noopener"><img src="${esc(urls[p])}" alt="" loading="lazy"></a>` : '').join('')}</div></section>` : ''}
+      <section class="infocard"><label class="check switchrow" for="imute"><span>🔕 השתקת התראות</span><input type="checkbox" id="imute" ${mine?.muted ? 'checked' : ''}></label></section>
+      ${dm ? '' : `<section class="infocard"><div class="row"><b>${members.length} משתתפים</b></div>
+        ${canManage ? '<button class="mrow add" id="iadd"><span class="cav icon">➕</span><span class="who"><b>הוספת משתתפים</b></span></button>' : ''}
+        ${members.sort((a, b) => (a.user_id === me.id) - (b.user_id === me.id) || nameOf(map, a.user_id).localeCompare(nameOf(map, b.user_id), 'he')).map(m => {
+          const p = map[m.user_id], self = m.user_id === me.id;
+          return `<div class="mrow"><span class="cav" style="background:${nameColor(m.user_id)}">${esc(initials(self ? me.full_name : p?.full_name))}</span>
+            <span class="who"><b>${self ? 'את/ה' : esc(p?.full_name || '')}</b><span>${{ manager: 'מנהל', lead: 'אחראית משמרת', warehouse: 'מחסן' }[self ? me.role : p?.role] || 'עובד/ת'}</span></span>
+            ${self ? '' : `<button class="ghost" data-dmw="${m.user_id}" aria-label="צ׳אט פרטי">💬</button>`}
+            ${canManage && !self ? `<button class="ghost danger" data-rm="${m.user_id}" aria-label="הסרה">הסרה</button>` : ''}</div>`; }).join('')}</section>`}
+      ${!dm && ch.kind === 'group' && !mgr ? '<section class="infocard"><button class="ghost danger block" id="ileave">🚪 יציאה מהקבוצה</button></section>' : ''}
+      ${canManage && ch.kind === 'group' ? '<section class="infocard"><button class="ghost danger block" id="idel">🗑️ מחיקת הקבוצה</button></section>' : ''}
+    </div>`;
+  const q = s => view.querySelector(s);
+  q('#iback').onclick = () => goTo('chatroom');
+  q('#imute').onchange = async e => { await sb.from('chat_members').update({ muted: e.target.checked }).eq('channel_id', id).eq('user_id', me.id); toast(e.target.checked ? 'השיחה הושתקה' : 'ההתראות הופעלו'); chatBadge(); };
+  view.querySelectorAll('[data-dmw]').forEach(b => b.onclick = async () => { const { data } = await sb.rpc('open_dm', { p_other: b.dataset.dmw }); if (data) openRoom(data); });
+  view.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'לאשר?'; return; }
+    const { error } = await sb.from('chat_members').delete().eq('channel_id', id).eq('user_id', b.dataset.rm);
+    toast(error ? 'ההסרה נכשלה' : `${nameOf(map, b.dataset.rm)} הוסר/ה מהקבוצה`); renderView(); });
+  q('#iadd')?.addEventListener('click', () => {
+    const out = Object.values(map).filter(p => p.active && !members.some(m => m.user_id === p.id));
+    if (!out.length) return toast('כל העובדים כבר בקבוצה');
+    const d = openDialog(`<div class="card"><div class="row"><h2>הוספת משתתפים</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+      <div class="list">${out.map(p => `<label class="check mrow" for="ia-${p.id}"><input type="checkbox" id="ia-${p.id}" value="${p.id}"><span class="cav sm" style="background:${nameColor(p.id)}">${esc(initials(p.full_name))}</span>${esc(p.full_name)}</label>`).join('')}</div>
+      <button class="btn" id="iaok">הוספה</button></div>`);
+    d.querySelector('#iaok').onclick = async () => { const ids = [...d.querySelectorAll('input:checked')].map(i => i.value); if (!ids.length) return d.close();
+      const { error } = await sb.from('chat_members').insert(ids.map(u => ({ channel_id: id, user_id: u }))); d.close(); toast(error ? 'ההוספה נכשלה' : 'נוספו לקבוצה'); renderView(); };
+  });
+  q('#iedit')?.addEventListener('click', () => {
+    const d = openDialog(`<div class="card"><div class="row"><h2>שם ואייקון</h2><button type="button" class="ghost" data-close>סגירה</button></div>
+      <div class="grid2"><label for="ien">שם<input id="ien" value="${esc(ch.name)}"></label><label for="iei">אייקון<input id="iei" value="${esc(ch.icon)}" maxlength="4"></label></div>
+      <button class="btn" id="ieok">שמירה</button></div>`);
+    d.querySelector('#ieok').onclick = async () => { const name = d.querySelector('#ien').value.trim(); if (!name) return;
+      await sb.from('chat_channels').update({ name, icon: d.querySelector('#iei').value.trim() || ch.icon }).eq('id', id); d.close(); toast('נשמר'); renderView(); };
+  });
+  q('#ileave')?.addEventListener('click', async e => { const b = e.target;
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'ללחוץ שוב כדי לצאת'; return; }
+    const { error } = await sb.from('chat_members').delete().eq('channel_id', id).eq('user_id', me.id);
+    if (error) return toast('לא ניתן לצאת מהקבוצה הזו'); toast('יצאת מהקבוצה'); goTo('chat'); });
+  q('#idel')?.addEventListener('click', async e => { const b = e.target;
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'ללחוץ שוב – הקבוצה וכל ההודעות יימחקו'; return; }
+    const { error } = await sb.from('chat_channels').delete().eq('id', id);
+    if (error) return toast('המחיקה נכשלה'); toast('הקבוצה נמחקה'); goTo('chat'); });
+}

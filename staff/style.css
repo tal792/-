@@ -516,3 +516,19 @@ body.kbd main{padding-bottom:24px}
 .who b,.who span,.btext,.cprev,.shipnote,.card p{overflow-wrap:anywhere}
 .bar-col small{font-size:12px}
 .tick{width:44px;height:44px}
+/* ----- פרטי קבוצה (כמו וואטסאפ) ----- */
+button.rtitle{background:none;border:0;color:#fff;text-align:start;font:inherit;cursor:pointer;padding:0}
+body:has(.infopage) .top,body:has(.infopage) .nav{display:none}
+.infopage{display:grid;gap:10px;padding:10px max(12px,env(safe-area-inset-right,0px)) 30px max(12px,env(safe-area-inset-left,0px));background:#F3E9DF;min-height:100dvh}
+.infotop{display:grid;justify-items:center;gap:6px;background:var(--surface);border-radius:var(--r);padding:20px 12px;text-align:center}
+.cav.xl{width:110px;height:110px;font-size:2.6rem}
+.infocard{background:var(--surface);border-radius:var(--r);padding:12px 14px;display:grid;gap:4px}
+.mediagrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.mediagrid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
+.mrow{display:flex;align-items:center;gap:12px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;width:100%;text-align:start;font:inherit;color:var(--ink)}
+.mrow:first-of-type{border-top:0}
+.mrow.add{cursor:pointer;color:var(--brand-strong)}
+.mrow .who{flex:1}
+.switchrow{justify-content:space-between;width:100%;min-height:44px}
+.switchrow input{width:24px;height:24px}
+.mrow .who{display:grid;gap:2px}.mrow .who span{font-size:.88rem;color:var(--muted)}
