@@ -3020,6 +3020,7 @@ function onChatLive(table, eventType, row) {
     if (room && row.channel_id === room.id && currentRoute() === 'chatroom') { addMsg(row, row.sender_id === me.id); if (document.visibilityState === 'visible') markRead(); return; }
     chatBadge();
     if (currentRoute() === 'chat') renderView();
+    else if (row.sender_id !== me.id && row.kind !== 'system') chatToast(row);  // כמו וואטסאפ: באנר בתוך האפליקציה
   }
   if (table === 'chat_members' && room && row.channel_id === room.id) {
     const m = room.members.find(x => x.user_id === row.user_id); if (m) { Object.assign(m, row); paintTicks(); }
@@ -3102,4 +3103,21 @@ async function viewChatInfo(view) {
     if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'ללחוץ שוב – הקבוצה וכל ההודעות יימחקו'; return; }
     const { error } = await sb.from('chat_channels').delete().eq('id', id);
     if (error) return toast('המחיקה נכשלה'); toast('הקבוצה נמחקה'); goTo('chat'); });
+}
+
+// באנר הודעה בתוך האפליקציה (כשנמצאים במסך אחר); לחיצה פותחת את השיחה
+async function chatToast(m) {
+  const [{ data: mem }, map] = await Promise.all([sb.from('chat_members').select('muted').eq('channel_id', m.channel_id).eq('user_id', me.id).maybeSingle(), names()]);
+  if (mem?.muted && !(m.mentions || []).includes(me.id)) return;
+  const { data: ch } = await sb.from('chat_channels').select('name, icon, kind').eq('id', m.channel_id).maybeSingle();
+  document.querySelector('.chattoast')?.remove();
+  const who = nameOf(map, m.sender_id);
+  const el = document.createElement('button');
+  el.className = 'chattoast';
+  el.innerHTML = `<span class="cav sm" style="background:${nameColor(m.sender_id)}">${esc(initials(who))}</span>
+    <span class="who"><b>${esc(ch?.kind === 'dm' || !ch ? who : ch.icon + ' ' + ch.name)}</b><span>${ch?.kind === 'dm' ? '' : esc(who.split(' ')[0]) + ': '}${m.photos?.length ? '📷 ' : ''}${esc((m.body || 'תמונה').slice(0, 80))}</span></span>`;
+  el.onclick = () => { el.remove(); openRoom(m.channel_id); };
+  document.body.append(el);
+  try { navigator.vibrate?.(80); } catch {}
+  setTimeout(() => el.remove(), 5000);
 }
