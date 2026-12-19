@@ -15,6 +15,11 @@ function toast(msg) {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+// מקלדת פתוחה בטלפון: מסתירים את התפריט התחתון כדי שלא יכסה את השדה
+const isTyping = el => el?.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select');
+document.addEventListener('focusin', e => { if (matchMedia('(pointer:coarse)').matches && isTyping(e.target)) document.body.classList.add('kbd'); });
+document.addEventListener('focusout', () => setTimeout(() => { if (!isTyping(document.activeElement)) document.body.classList.remove('kbd'); }, 120));
+
 // עדכון אוטומטי: כשחוזרים לאפליקציה בודקים אם עלתה גרסה חדשה, ואם כן טוענים אותה
 let loadedVersion = null;
 const checkVersion = async () => {

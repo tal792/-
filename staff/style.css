@@ -499,3 +499,20 @@ body.inroom main{padding:0 0 calc(env(safe-area-inset-bottom,0px) + 76px);max-wi
 .mentionbox button{display:flex;gap:8px;align-items:center;border:0;background:none;padding:10px 12px;font:inherit;text-align:start;cursor:pointer;border-bottom:1px solid var(--line)}
 .composer .shots{padding:0 4px}
 .composer .shots .shot{width:64px;height:64px}
+
+/* ===== תיקוני מובייל כלליים (סריקה 19.12) ===== */
+/* אייפון מגדיל את המסך כשלוחצים על שדה עם גופן קטן מ-16px – ואז הכול "זז" ונתקע */
+input,select,textarea{font-size:16px!important}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* בלי השהיית לחיצה ובלי זום בלחיצה כפולה על כפתורים */
+button,a,label,select,summary,[data-ship],[data-ch]{touch-action:manipulation}
+/* כפתורים/קישורים קטנים מדי לאצבע */
+.linkbtn{min-height:44px;display:inline-flex;align-items:center}
+small,.muted small{font-size:max(12.5px,.75rem)}
+/* מקלדת פתוחה: התפריט התחתון וכפתור ➕ לא מסתירים את השדה */
+body.kbd .nav,body.kbd .fab{display:none!important}
+body.kbd main{padding-bottom:24px}
+/* מילים ארוכות (שמות מוצרים, מספרי חשבונית) לא חורגות מהמסך */
+.who b,.who span,.btext,.cprev,.shipnote,.card p{overflow-wrap:anywhere}
+.bar-col small{font-size:12px}
+.tick{width:44px;height:44px}
