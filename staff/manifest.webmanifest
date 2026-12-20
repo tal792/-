@@ -3,6 +3,7 @@
   "short_name": "פידבק",
   "lang": "he",
   "dir": "rtl",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

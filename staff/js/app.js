@@ -36,7 +36,7 @@ setInterval(checkVersion, 5 * 60000);
 // ---------- התקנה למסך הבית ----------
 let installEvent = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
-const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isStandalone = () => ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(m => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone || document.referrer.startsWith('android-app://');
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 
 if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
