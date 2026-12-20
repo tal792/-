@@ -2651,12 +2651,13 @@ async function viewShip(view) {
     <section class="card"><div class="row"><h2>📦 משלוחים</h2><button class="btn sun" id="shnew">+ משלוח חדש</button></div>
       <div class="seg seg3">${Object.entries(SHIP).map(([k, [i]]) => `<button class="${k === shipTab ? 'on' : ''}" data-tab="${k}">${i} ${{ pending: 'חדשים', preparing: 'בהכנה', ready: 'בוצעו' }[k]} <b>${cnt(k)}</b></button>`).join('')}</div></section>
     ${list.length ? `<section class="shiplist">${list.map(x => { const o = openOf(x.id);
-      return `<button class="shipcard ${x.status}" data-ship="${x.id}">
+      return `<button class="shipcard ${x.status}${x.external ? ' ext' : ''}" data-ship="${x.id}">
         ${urls[x.photos[0]] ? `<img src="${esc(urls[x.photos[0]])}" alt="">` : '<span class="noimg">📄</span>'}
         <span class="who"><b>${x.customer_name ? esc(x.customer_name) : '#' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}${x.correction_of ? ' · 🔁 תיקון' : ''}</b>
+          ${x.external ? '<span class="extbadge">🚚 משלוח חיצוני</span>' : ''}
           <span>${esc(nameOf(map, x.created_by))} · ${x.status === 'ready' ? 'הוכן ' + fmtTime(x.done_at) + ' ע״י ' + esc(nameOf(map, x.done_by)) : 'לפני ' + agoShort(x.created_at)}</span>
           <span>${x.invoice_no ? '🧾 ' + esc(x.invoice_no) + ' · ' : ''}${x.photos.length} 📷${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}${x.status === 'preparing' ? ' · 👤 ' + esc(nameOf(map, x.claimed_by)) : ''}</span>
-          ${x.notes ? `<span class="note">💬 ${esc(x.notes)}</span>` : ''}</span>
+          ${x.notes ? `<span class="note">⚠️ הערה: ${esc(x.notes)}</span>` : ''}</span>
         ${o ? `<span class="chip bad">${o} הערות</span>` : ''}</button>`; }).join('')}</section>`
       : `<section class="card"><p class="muted" style="margin:0">${shipTab === 'pending' ? 'אין משלוחים שממתינים 🎉' : shipTab === 'preparing' ? 'אין משלוחים בהכנה' : 'אין משלוחים שבוצעו ב-14 הימים האחרונים'}</p></section>`}`;
   view.querySelector('#shnew').onclick = () => goTo('shipnew');
@@ -2686,6 +2687,7 @@ async function viewShipNew(view) {
       <div id="stasks" class="list"></div>
       <div class="row"><input id="stask" placeholder="הערה לביצוע, למשל: להוסיף חטיף מתנה" style="flex:1"><button type="button" class="ghost" id="staskadd">+ הוספה</button></div>
     </details>
+    <label class="exttoggle" for="sext"><input type="checkbox" id="sext" ${corr?.external ? 'checked' : ''}> 🚚 משלוח חיצוני</label>
     <p class="err" id="serr"></p>
     <button class="btn sun block big" id="ssend">📤 שליחה למחסן</button></form>`;
   const q = id => view.querySelector('#' + id), tasks = [];
@@ -2729,7 +2731,7 @@ async function viewShipNew(view) {
     try {
       const photos = [];
       for (const x of files) photos.push(await uploadShipPhoto(x.f));
-      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
+      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, external: q('sext').checked, invoice_no: inv || null, delivery_date: q('sdate').value || null,
         notes: q('snotes').value.trim() || null, correction_of: corr?.id || null, correction_reason: corr ? q('sreason').value.trim() : null,
         sent_from: await (async () => { try { return (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint || null; } catch { return null; } })() };
       const { data: sh, error } = await sb.from('shipments').insert(row).select('id').single();
@@ -2757,12 +2759,13 @@ async function viewShipView(view) {
   const [ic, label, cls] = SHIP[x.status];
   view.innerHTML = `<section class="card shipview">
     <div class="row"><button class="ghost" id="svback">→ חזרה</button><span class="chip ${cls}">${ic} ${label}</span></div>
+    ${x.external ? '<p class="extbadge big">🚚 משלוח חיצוני</p>' : ''}
     <h2>${x.customer_name ? esc(x.customer_name) + ' <small class="muted">#' + x.id + '</small>' : 'משלוח #' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}</h2>
     ${x.correction_of ? `<p class="att brand" style="margin:0">🔁 רשומת תיקון למשלוח <a href="#" data-goto="${x.correction_of}">#${x.correction_of}</a>${x.correction_reason ? ' · ' + esc(x.correction_reason) : ''}</p>` : ''}
     <p class="muted" style="margin:0">נשלח ע״י <b>${esc(nameOf(map, x.created_by))}</b> · ${fmtTime(x.created_at)}${x.invoice_no ? ' · 🧾 ' + esc(x.invoice_no) : ''}${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}</p>
     <div class="bigshots">${x.photos.map(p => urls[p] ? `<a href="${esc(urls[p])}" target="_blank" rel="noopener"><img src="${esc(urls[p])}" alt="צילום חשבונית"></a>` : '').join('') || '<p class="muted">אין תמונות</p>'}</div>
     ${x.photos.length ? '<p class="muted" style="margin:0;font-size:.85rem">לחיצה על תמונה פותחת אותה בגודל מלא להגדלה</p>' : ''}
-    ${x.notes ? `<div class="shipnote">💬 ${esc(x.notes)}</div>` : ''}
+    ${x.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(x.notes)}</div>` : ''}
     <h3>הערות לביצוע ${openReq ? `<span class="chip bad">${openReq} חובה פתוחות</span>` : T.length ? '<span class="chip ok">הכול טופל</span>' : ''}</h3>
     <div class="list" id="svtasks">${T.map(t => `<div class="item stask ${t.done_at ? 'done' : ''}" style="cursor:default">
       ${canTick ? `<button class="tick ${t.done_at ? 'on' : ''}" data-tick="${t.id}" aria-label="סימון">${t.done_at ? '✓' : ''}</button>` : `<span class="tick ${t.done_at ? 'on' : ''}">${t.done_at ? '✓' : ''}</span>`}
