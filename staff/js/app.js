@@ -2583,6 +2583,34 @@ const SHIP = { pending: ['🔴', 'ממתין להכנה', 'bad'], preparing: ['�
 let shipTab = 'pending', shipId = null;
 const agoShort = ts => { const m = Math.round((Date.now() - new Date(ts)) / 60000);
   return m < 1 ? 'עכשיו' : m < 60 ? `${m} דק׳` : m < 1440 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} שע׳` : `${Math.round(m / 1440)} ימים`; };
+// זיהוי שם לקוח מהפתק (Tesseract בטלפון, חינם, בלי שרת). מחפש את השורה שאחרי "לכבוד:".
+const OCR_STOP = new Set('לכבוד מספר לקוח עובד סניף כפר תבור חיטים טל בוהדנא והדנא הדנא מקור העתק חשבונית מס קבלה פידבק טלפון'.split(' '));
+function pickCustomer(text) {
+  const L = text.split('\n'), i = L.findIndex(l => /לכבו|כבוד:/.test(l));
+  if (i < 0) return '';
+  for (const l of L.slice(i + 1, i + 4)) {
+    const w = (l.match(/[\u05d0-\u05ea"'׳״]+/g) || []).map(x => x.replace(/^["'׳״]+|["'׳״]+$/g, '')).filter(x => x.length >= 3 && !OCR_STOP.has(x));
+    if (w.length) return w.slice(0, 3).join(' ');
+  }
+  return '';
+}
+let ocrWorker = null;
+async function ocrCustomer(file) {
+  try {
+    if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    ocrWorker ||= Tesseract.createWorker('heb', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/heb/4.0.0_best_int' });
+    const w = await ocrWorker, img = await createImageBitmap(file);
+    for (const deg of [0, -5, 5]) {  // צילום קצת עקום – מנסים גם בזווית
+      const k = 2200 / img.width, W = img.width * k, H = img.height * k, r = Math.abs(deg) * Math.PI / 180;
+      const c = document.createElement('canvas'); c.width = W * Math.cos(r) + H * Math.sin(r); c.height = H * Math.cos(r) + W * Math.sin(r);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(img, -W / 2, -H / 2, W, H);
+      const name = pickCustomer((await w.recognize(c)).data.text);
+      if (name) return name;
+    }
+  } catch (e) { console.warn('ocr', e); }
+  return '';
+}
 async function uploadShipPhoto(file) {
   const blob = await compressImage(file);
   const path = `${me.id}/shipments/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
@@ -2608,7 +2636,7 @@ async function viewShip(view) {
     ${list.length ? `<section class="shiplist">${list.map(x => { const o = openOf(x.id);
       return `<button class="shipcard ${x.status}" data-ship="${x.id}">
         ${urls[x.photos[0]] ? `<img src="${esc(urls[x.photos[0]])}" alt="">` : '<span class="noimg">📄</span>'}
-        <span class="who"><b>#${x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}${x.correction_of ? ' · 🔁 תיקון' : ''}</b>
+        <span class="who"><b>${x.customer_name ? esc(x.customer_name) : '#' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}${x.correction_of ? ' · 🔁 תיקון' : ''}</b>
           <span>${esc(nameOf(map, x.created_by))} · ${x.status === 'ready' ? 'הוכן ' + fmtTime(x.done_at) + ' ע״י ' + esc(nameOf(map, x.done_by)) : 'לפני ' + agoShort(x.created_at)}</span>
           <span>${x.invoice_no ? '🧾 ' + esc(x.invoice_no) + ' · ' : ''}${x.photos.length} 📷${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}${x.status === 'preparing' ? ' · 👤 ' + esc(nameOf(map, x.claimed_by)) : ''}</span>
           ${x.notes ? `<span class="note">💬 ${esc(x.notes)}</span>` : ''}</span>
@@ -2633,6 +2661,7 @@ async function viewShipNew(view) {
     <div class="shots" id="sshots"><label class="shot add" for="sfile">📷<span>צילום / גלריה</span></label></div>
     <input id="sfile" type="file" accept="image/*" multiple hidden>
     <label for="sbr">סניף<select id="sbr">${br.map(b => `<option value="${b.id}" ${b.id === defBranch ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+    <label for="scust">שם לקוח <small class="muted" id="socr"></small><input id="scust" autocomplete="off" value="${esc(corr?.customer_name || '')}" placeholder="נקרא אוטומטית מהפתק"></label>
     <details class="fold"><summary><b>פרטים נוספים (לא חובה)</b></summary>
       <div class="grid2"><label for="sinv">מספר חשבונית<input id="sinv" inputmode="numeric" value="${esc(corr?.invoice_no || '')}"></label>
         <label for="sdate">תאריך אספקה<input id="sdate" type="date"></label></div>
@@ -2649,7 +2678,19 @@ async function viewShipNew(view) {
       + '<label class="shot add" for="sfile">📷<span>' + (files.length ? 'עוד תמונה' : 'צילום / גלריה') + '</span></label>';
     q('sshots').querySelectorAll('[data-rmf]').forEach(b => b.onclick = () => { files.splice(+b.dataset.rmf, 1); paintShots(); });
   };
-  q('sfile').onchange = e => { for (const f of e.target.files) files.push({ f, url: URL.createObjectURL(f) }); e.target.value = ''; paintShots(); };
+  q('scust').oninput = () => { q('scust').dataset.typed = 1; q('socr').textContent = ''; };
+  q('sfile').onchange = e => {
+    const first = !files.length;
+    for (const f of e.target.files) files.push({ f, url: URL.createObjectURL(f) }); e.target.value = ''; paintShots();
+    if (first && files.length && !q('scust').value.trim()) {  // קריאת שם הלקוח מהפתק – בטלפון, חינם
+      q('socr').textContent = '🔍 קורא את הפתק…';
+      ocrCustomer(files[0].f).then(name => {
+        if (!view.isConnected || q('scust').dataset.typed || q('scust').value.trim()) return;
+        q('socr').textContent = name ? '✨ זוהה מהפתק – לבדוק' : '';
+        if (name) q('scust').value = name;
+      });
+    }
+  };
   const paintTasks = () => { q('stasks').innerHTML = tasks.map((t, i) => `<div class="item" style="cursor:default"><span class="who"><b>${esc(t.body)}</b></span>
       <label class="check" for="sreq-${i}"><input type="checkbox" id="sreq-${i}" data-req="${i}" ${t.required ? 'checked' : ''}> חובה</label>
       <button type="button" class="ghost danger" data-rmt="${i}" aria-label="הסרה">✕</button></div>`).join('');
@@ -2671,7 +2712,7 @@ async function viewShipNew(view) {
     try {
       const photos = [];
       for (const x of files) photos.push(await uploadShipPhoto(x.f));
-      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, invoice_no: inv || null, delivery_date: q('sdate').value || null,
+      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
         notes: q('snotes').value.trim() || null, correction_of: corr?.id || null, correction_reason: corr ? q('sreason').value.trim() : null,
         sent_from: await (async () => { try { return (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint || null; } catch { return null; } })() };
       const { data: sh, error } = await sb.from('shipments').insert(row).select('id').single();
@@ -2699,7 +2740,7 @@ async function viewShipView(view) {
   const [ic, label, cls] = SHIP[x.status];
   view.innerHTML = `<section class="card shipview">
     <div class="row"><button class="ghost" id="svback">→ חזרה</button><span class="chip ${cls}">${ic} ${label}</span></div>
-    <h2>משלוח #${x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}</h2>
+    <h2>${x.customer_name ? esc(x.customer_name) + ' <small class="muted">#' + x.id + '</small>' : 'משלוח #' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}</h2>
     ${x.correction_of ? `<p class="att brand" style="margin:0">🔁 רשומת תיקון למשלוח <a href="#" data-goto="${x.correction_of}">#${x.correction_of}</a>${x.correction_reason ? ' · ' + esc(x.correction_reason) : ''}</p>` : ''}
     <p class="muted" style="margin:0">נשלח ע״י <b>${esc(nameOf(map, x.created_by))}</b> · ${fmtTime(x.created_at)}${x.invoice_no ? ' · 🧾 ' + esc(x.invoice_no) : ''}${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}</p>
     <div class="bigshots">${x.photos.map(p => urls[p] ? `<a href="${esc(urls[p])}" target="_blank" rel="noopener"><img src="${esc(urls[p])}" alt="צילום חשבונית"></a>` : '').join('') || '<p class="muted">אין תמונות</p>'}</div>
