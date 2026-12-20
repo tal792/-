@@ -2595,19 +2595,36 @@ function pickCustomer(text) {
   return '';
 }
 let ocrWorker = null;
+// השם תמיד מודפס בשורה שמתחת ל"לכבוד:" – מוצאים את המילה, חותכים את השורה שמתחתיה ומגדילים, וקוראים רק אותה
+const cleanName = t => { const w = (t.match(/[\u05d0-\u05ea]+["'׳״]?[\u05d0-\u05ea]*/g) || []).filter((x, i, A) => x.length >= 2 && x !== A[i - 1] && !OCR_STOP.has(x)); return w.slice(0, 3).join(' '); };
 async function ocrCustomer(file) {
   try {
     if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
     ocrWorker ||= Tesseract.createWorker('heb', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/heb/4.0.0_best_int' });
     const w = await ocrWorker, img = await createImageBitmap(file);
-    for (const deg of [0, -5, 5]) {  // צילום קצת עקום – מנסים גם בזווית
+    let fallback = '';
+    for (const deg of [0, 5, -5]) {  // צילום קצת עקום – מנסים גם בזווית
       const k = 2200 / img.width, W = img.width * k, H = img.height * k, r = Math.abs(deg) * Math.PI / 180;
       const c = document.createElement('canvas'); c.width = W * Math.cos(r) + H * Math.sin(r); c.height = H * Math.cos(r) + W * Math.sin(r);
       const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
       x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(img, -W / 2, -H / 2, W, H);
-      const name = pickCustomer((await w.recognize(c)).data.text);
+      await w.setParameters({ tessedit_pageseg_mode: '3' });
+      const { data } = await w.recognize(c, {}, { blocks: true, text: true });
+      fallback ||= pickCustomer(data.text || '');
+      const words = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
+      const a = words.find(o => /לכבו|כבוד/.test(o.text));
+      if (!a) continue;
+      const h = a.bbox.y1 - a.bbox.y0, left = Math.max(0, a.bbox.x1 - 14 * h), top = a.bbox.y1 + 0.2 * h;
+      const cw = Math.min(14 * h, a.bbox.x1) + 0.8 * h, ch = 2.6 * h, z = 160 / ch;
+      const cc = document.createElement('canvas'); cc.width = cw * z; cc.height = 160;
+      const cx = cc.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cc.width, cc.height);
+      cx.filter = 'grayscale(1)'; cx.drawImage(c, left, top, cw, ch, 0, 0, cc.width, cc.height);
+      await w.setParameters({ tessedit_pageseg_mode: '7' });
+      const name = cleanName((await w.recognize(cc)).data.text);
+      await w.setParameters({ tessedit_pageseg_mode: '3' });
       if (name) return name;
     }
+    return fallback;
   } catch (e) { console.warn('ocr', e); }
   return '';
 }
