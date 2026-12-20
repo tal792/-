@@ -65,9 +65,10 @@ const ROUTES = {
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
     ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['more', '☰', 'עוד'],
   ],
+  // עובד: רק צ׳אט, משימות, משמרות (+אילוצים, חופש), דיווח והתראות. כל השאר – מנהל/אחראי משמרת
   employee: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'],
-    ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'], ['messages', '💬', 'הודעות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['more', '☰', 'עוד'],
+    ['report', '📣', 'דיווח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['more', '☰', 'עוד'],
   ],
   warehouse: [
     ['home', '🏠', 'בית'], ['tasks', '✅', 'משימות'], ['shifts', '🗓️', 'משמרות'], ['report', '📣', 'דיווח'], ['goods', '📋', 'סחורה'],
@@ -79,7 +80,7 @@ const ROUTES = {
   ],
 };
 // 4 לשוניות בלבד; כל השאר דרך "עוד"
-const NAV = { manager: ['home', 'schedule', 'ship', 'chat', 'more'], employee: ['home', 'ship', 'chat', 'shifts', 'more'], lead: ['home', 'ship', 'chat', 'shifts', 'more'], warehouse: ['home', 'ship', 'chat', 'goods', 'more'] };
+const NAV = { manager: ['home', 'schedule', 'ship', 'chat', 'more'], employee: ['home', 'tasks', 'chat', 'shifts', 'more'], lead: ['home', 'ship', 'chat', 'shifts', 'more'], warehouse: ['home', 'ship', 'chat', 'goods', 'more'] };
 const canTasks = () => me.role === 'manager' || me.role === 'lead';
 const isWh = () => me.role === 'warehouse' || me.role === 'manager';
 const COMING = {};
@@ -2451,7 +2452,7 @@ async function myHome(view) {
       <div class="kpi"><b>${(done || []).length}</b><span>משימות שביצעתי השבוע</span></div>
       <div class="kpi"><b>${shiftsWeek}</b><span>משמרות שעשיתי השבוע</span></div>
       <div class="kpi"><b>${fmtH(hrs(A, new Date(month + 'T00:00:00')))}</b><span>שעות החודש</span></div></div></section>
-    ${msg?.[0] ? `<a class="card msgcard" href="#messages"><h2>💬 הודעה אחרונה</h2><p style="margin:0;white-space:pre-line">${esc(msg[0].body)}</p>
+    ${msg?.[0] ? `<a class="card msgcard" href="${me.role === 'employee' ? '#chat' : '#messages'}"><h2>💬 הודעה אחרונה</h2><p style="margin:0;white-space:pre-line">${esc(msg[0].body)}</p>
       <span class="muted" style="font-size:.85rem">${esc(nameOf(map, msg[0].sender_id))} · ${fmtTime(msg[0].created_at)}</span></a>` : ''}`);
   // הגדרות חד-פעמיות (התראות, התקנה) – בסוף המסך, כדי שהעיקר יהיה למעלה
   [document.getElementById('pushcard'), document.getElementById('install')?.closest('.card')].forEach(el => el && view.append(el));
@@ -2464,6 +2465,9 @@ function viewMore(view) {
   const T = me.role === 'manager'
     ? [['goods', '📋', 'סחורה מהמחסן', 'רשימות לליקוט'], ['orders', '🛒', 'הזמנות מספקים', 'ספקים וקטלוג'], ['employees', '👥', 'עובדים', 'הוספה, הרשאות, סניפים'],
        ['reports', '📈', 'דוחות', 'שעות, ביצוע, ייצוא'], ['attendance', '🕒', 'נוכחות', 'עריכת כניסה ויציאה'], ['tasks', '✅', 'משימות', 'יצירה ומעקב'], ['schedule', '🗓️', 'סידור', 'שיבוץ ופרסום']]
+    : me.role === 'employee'
+    ? [['report', '📣', 'דיווח', 'חוסר · תקלה · סחורה'], ['tasks', '✅', 'משימות', ''], ['shifts', '🗓️', 'משמרות', 'שעות ובקשות החלפה'],
+       ['shifts:availf', '📅', 'אילוצים', 'עד שלישי בחצות'], ['shifts:leavef', '🏖️', 'חופש / מחלה', ''], ['home:pushcard', '🔔', 'התראות', '']]
     : [['messages', '💬', 'הודעות', ''], ['report', '📣', 'דיווח', 'חוסר · תקלה · סחורה'], ['goods', '📋', 'רשימת סחורה', 'מהמחסן לסניף'],
        ['tasks', '✅', 'משימות', ''], ['shifts', '🗓️', 'משמרות', 'שעות ובקשות החלפה'], ['shifts:leavef', '🏖️', 'חופש / מחלה', ''], ['shifts:availf', '📅', 'אילוצים', 'עד שלישי בחצות'], ['home:pushcard', '🔔', 'התראות', '']];
   view.innerHTML = `<section class="tiles">${T.map(([r, i, t, sub]) => `<button class="tile" data-go="${r}" data-tile="${r}"><i>${i}</i>${t}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</section>
@@ -2474,9 +2478,11 @@ function viewMore(view) {
 }
 function fabSheet() {
   const A = [];
-  A.unshift(['ship', '📦', 'משלוח חדש', 'צילום חשבונית למחסן']);
+  const emp = me.role === 'employee';
+  if (!emp) A.unshift(['ship', '📦', 'משלוח חדש', 'צילום חשבונית למחסן']);
   if (canTasks()) A.push(['task', '✅', 'משימה חדשה', 'לעובד, למשמרת או לכולם'], ['msg', '✉️', 'הודעה לעובדים', '']);
-  A.push(['report', '📣', 'דיווח מהחנות', 'חוסר · תקלה · סחורה'], ['goods', '📋', 'רשימת סחורה מהמחסן', '']);
+  A.push(['report', '📣', 'דיווח מהחנות', 'חוסר · תקלה · סחורה']);
+  if (!emp) A.push(['goods', '📋', 'רשימת סחורה מהמחסן', '']);
   if (me.role !== 'manager') A.push(['leave', '🏖️', 'בקשת חופש / מחלה', '']);
   const d = openDialog(`<div class="card sheetcard"><span class="grab"></span><h2>מה להוסיף?</h2>
     ${A.map(([k, i, t, sub]) => `<button class="act" data-act="${k}"><i>${i}</i><span>${t}${sub ? `<small>${sub}</small>` : ''}</span></button>`).join('')}

@@ -1,0 +1,2 @@
+-- פידבק – עובד (employee) בלי משלוחים: לא חבר בערוץ "משלוחים למחסן" (chat_autojoin, chat_role_sync בשינוי תפקיד)
+-- ולא מקבל פוש על משלוח חדש (shipments_created). הוחל ב-Supabase כ-034_employee_scope.
