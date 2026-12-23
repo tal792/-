@@ -2622,7 +2622,7 @@ function parseContact(t) {
   const fix = x => x.replace(/[Oo]/g, '0').replace(/[|Il]/g, '1');
   for (const re of [/0\s?5\d[\s.-]?\d{3}[\s.-]?\d{3,4}/, /0[2-9][\s.-]?\d{7}/]) {
     const m = lines.map(l => fix(l).match(re)).find(Boolean); const d = m?.[0].replace(/\D/g, '');
-    if (d && d.length >= 9 && !/^049[56]9/.test(d)) { out.phone = d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3) : d.slice(0, 2) + '-' + d.slice(2); break; }
+    if (d && d.length >= 9 && !/^049[56]9/.test(d)) { out.phone = /^05/.test(d) ? d.slice(0, 3) + '-' + d.slice(3) : d.slice(0, 2) + '-' + d.slice(2); break; }
   }
   const heb = l => (l.match(/[א-ת"']{2,}/g) || []).join(' ');
   const okA = l => !/\d{5,}/.test(l.replace(/[\s-]/g, '')) && !/נבחר/.test(l);
@@ -2636,6 +2636,7 @@ function parseContact(t) {
 let ocrWorker = null;
 // השם תמיד מודפס בשורה שמתחת ל"לכבוד:" – מוצאים את המילה, חותכים את השורה שמתחתיה ומגדילים, וקוראים רק אותה
 const cleanName = t => { const w = (t.match(/[\u05d0-\u05ea]+["'׳״]?[\u05d0-\u05ea]*/g) || []).filter((x, i, A) => x.length >= 2 && x !== A[i - 1] && !OCR_STOP.has(x)); return w.slice(0, 3).join(' '); };
+let ocrDigits = null;
 async function ocrCustomer(file) {
   try {
     if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
@@ -2670,9 +2671,9 @@ async function ocrCustomer(file) {
         const lx = lc.getContext('2d'); lx.fillStyle = '#fff'; lx.fillRect(0, 0, lc.width, lc.height);
         lx.filter = 'grayscale(1)'; lx.drawImage(c, ll, lt, lw, lh + 2 * pad, 0, 0, lc.width, lc.height);
         let t = (await w.recognize(lc)).data.text.trim(); if (/שם פריט|כמות|מחיר/.test(t)) break;
-        if ((t.match(/\d/g) || []).length >= 5) {  // שורת טלפון – קריאה חוזרת בספרות בלבד
-          await w.setParameters({ tessedit_char_whitelist: '0123456789- ' }); const d = (await w.recognize(lc)).data.text.trim(); await w.setParameters({ tessedit_char_whitelist: '' });
-          if (/0\s?5\d[\s-]?\d{6,7}/.test(d)) t = d; }
+        if ((t.match(/\d/g) || []).length >= 3) {  // שורת טלפון – קריאה חוזרת במודל האנגלי (מדויק בספרות), ספרות בלבד
+          ocrDigits ||= Tesseract.createWorker('eng', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int' }).then(async d => { await d.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789- ' }); return d; });
+          const d = (await (await ocrDigits).recognize(lc)).data.text.trim(); if (/0\s?5\d[\s-]?\d{6,7}|0[2-9][\s-]?\d{7}/.test(d)) t = d; }
         got.push(t.replace(/[|=%_~]/g, ' '));
       }
       const more = parseContact(got.join('\n'));
