@@ -8,3 +8,5 @@
 -- עדכון אחד (courier_id, packages, status=ready) → shipments_to_delivery מעביר packages למשימה.
 -- טריגר shipments_ready_rule חוסם ready ישיר בלי חבילות/שליח; חיצוני → courier_id=null.
 -- 038 (הוחל): set_ocr_key(p_key) – מנהל בלבד, שומר app_secrets.gemini; has_ocr_key(). פונקציה ocr-receipt קוראת פתק במודל Gemini.
+-- 039: shipments.routing / delivery_jobs.routing (ניתוב – הוראות הגעה, מועתק מהפתק). 040: delivery_jobs.delivery_date (מ-shipments בסיום הכנה).
+-- עתידי = delivery_date > היום (לא במסלול היום), באיחור = delivery_date < היום ולא נמסר. התחשבנות לפי delivered_at + packages.

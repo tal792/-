@@ -1597,14 +1597,16 @@ async function viewReports(view) {
   const kinds = Object.entries(KINDS).map(([k, [i, l]]) => ({ i, l, n: R.filter(r => r.kind === k).length }));
   const maxDay = Math.max(1, ...byDay.map(x => x.n));
 
-  const { data: DJ } = await sb.from('delivery_jobs').select('courier_id,status,packages,ready_at,delivered_at').gte('ready_at', fromTs).lt('ready_at', toTs);
-  const dj = DJ || [], sumP = L => L.reduce((t, j) => t + (j.packages || 0), 0), dDone = dj.filter(j => j.status === 'delivered'), dFail = dj.filter(j => j.status === 'failed');
-  const dCour = [...new Set(dj.map(j => j.courier_id))].map(id => { const m = dj.filter(j => j.courier_id === id), md = m.filter(j => j.status === 'delivered');
-    return `<tr><td>${esc(map[id]?.full_name || 'לא שובץ')}</td><td>${m.length}</td><td>${sumP(m)}</td><td>${md.length}</td><td>${sumP(md)}</td></tr>`; }).join('');
+  const [{ data: DJ }, { data: DD }] = await Promise.all([sb.from('delivery_jobs').select('courier_id,status,packages').gte('ready_at', fromTs).lt('ready_at', toTs),
+    sb.from('delivery_jobs').select('courier_id,packages').eq('status', 'delivered').gte('delivered_at', fromTs).lt('delivered_at', toTs)]);
+  const dj = DJ || [], sumP = L => L.reduce((t, j) => t + (j.packages || 0), 0), dDone = DD || [], dFail = dj.filter(j => j.status === 'failed');
+  // התחשבנות עם שליח: לפי תאריך המסירה בפועל וחבילות שנמסרו
+  const dCour = [...new Set(dDone.map(j => j.courier_id))].map(id => { const md = dDone.filter(j => j.courier_id === id);
+    return `<tr><td>${esc(map[id]?.full_name || '—')}</td><td>${md.length}</td><td>${sumP(md)}</td></tr>`; }).join('');
   view.innerHTML = `
-    <section class="card"><h3>🛵 משלוחים וחבילות</h3><p class="muted" style="margin:0;font-size:.85rem">משלוחים פנימיים שהוכנו בתקופה (לפי שעת הכנה). משלוח = הזמנה; חבילות = יחידות פיזיות שהמחסן הכין.</p>
+    <section class="card"><h3>🛵 משלוחים וחבילות</h3><p class="muted" style="margin:0;font-size:.85rem">"הוכנו" לפי תאריך הכנה; "נמסרו" והטבלה לפי תאריך המסירה בפועל (בסיס להתחשבנות עם השליח). משלוח = הזמנה; חבילות = יחידות פיזיות.</p>
       <p style="margin:0">הוכנו: <b>${dj.length}</b> משלוחים · <b>${sumP(dj)}</b> חבילות · נמסרו: <b>${dDone.length}</b> משלוחים · <b>${sumP(dDone)}</b> חבילות · לא נמסרו: <b>${dFail.length}</b></p>
-      ${dCour ? `<div class="tablewrap"><table><tr><th>שליח</th><th>משלוחים</th><th>חבילות</th><th>נמסרו</th><th>חבילות נמסרו</th></tr>${dCour}</table></div>` : ''}</section>
+      ${dCour ? `<div class="tablewrap"><table><tr><th>שליח</th><th>משלוחים שנמסרו</th><th>חבילות שנמסרו</th></tr>${dCour}</table></div>` : ''}</section>
   <section class="card">
     <div class="seg" role="tablist"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
     <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
@@ -2630,6 +2632,8 @@ function parseContact(t) {
   let ai = lines.findIndex(l => okA(l) && /[א-ת]{2,}\s*\d{1,3}\s*\/\s*[א-ת]/.test(l));  // "דולב 10/א"
   if (ai < 0) ai = lines.findIndex(l => okA(l) && /[א-ת]{2,}\s*\d{1,3}(\s|$)/.test(l));
   if (ai >= 0) out.address = lines[ai].match(/[א-ת"' ]*[א-ת]{2,}\s*\d{1,3}\s*\/?\s*[א-ת]?/)[0].trim();
+  if (ai < 0) { const hl = lines.filter(l => !/\d{5,}/.test(l.replace(/[\s-]/g, '')) && !/נבחר|פריט/.test(l)).map(heb).filter(x => x.length >= 4);
+    if (hl.length >= 2) { out.address = hl[0]; out.city = hl[1]; return out; } }
   const cands = lines.slice(ai + 1).filter(l => !/נבחר/.test(l) && !/\d{5,}/.test(l.replace(/[\s-]/g, ''))).map(heb).filter(x => x.length >= 4);
   if (cands.length) out.city = cands.sort((x, y) => y.replace(/\s/g, '').length - x.replace(/\s/g, '').length)[0];
   return out;
@@ -2686,15 +2690,39 @@ async function ocrLocal(file) {
         const lc = document.createElement('canvas'); lc.width = lw * lz; lc.height = 110;
         const lx = lc.getContext('2d'); lx.fillStyle = '#fff'; lx.fillRect(0, 0, lc.width, lc.height);
         lx.filter = 'grayscale(1)'; lx.drawImage(c, ll, lt, lw, lh + 2 * pad, 0, 0, lc.width, lc.height);
-        let t = (await w.recognize(lc)).data.text.trim(); if (/שם פריט|כמות|מחיר/.test(t)) break;
-        if ((t.match(/\d/g) || []).length >= 3) {  // שורת טלפון – קריאה חוזרת במודל האנגלי (מדויק בספרות), ספרות בלבד
+        let t = (await w.recognize(lc)).data.text.trim(); if (/פריט|כמות|מחיר/.test(t)) break;
+        if ((t.match(/\d/g) || []).length >= 3 || (t.match(/[א-ת]/g) || []).length < 3) {  // שורת טלפון – קריאה חוזרת במודל האנגלי (מדויק בספרות), ספרות בלבד
           ocrDigits ||= Tesseract.createWorker('eng', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int' }).then(async d => { await d.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789- ' }); return d; });
           const d = await (await ocrDigits).recognize(lc).then(r => r.data.text.trim(), e => { console.warn('ocr digits', e); ocrDigits = null; return ''; }); if (/0\s?5\d[\s-]?\d{6,7}|0[2-9][\s-]?\d{7}/.test(d)) t = d; }
         got.push(t.replace(/[|=%_~]/g, ' '));
       }
       const more = parseContact(got.join('\n'));
       await w.setParameters({ tessedit_pageseg_mode: '3' });
-      if (name) return { name, ...more };
+      // ניתוב (כמה יעדים) – אם מופיע בפתק: כל שורה מתחת ל"ניתוב" נקראת לבד, טלפונים במודל הספרות
+      let rw = words.find(o => /ניתו|יתוב/.test(o.text)), skip = 0, routing = '';
+      if (rw) {
+        const rh = rw.bbox.y1 - rw.bbox.y0, rl = Math.max(0, rw.bbox.x1 - 24 * rh), rwid = rw.bbox.x1 + 0.8 * rh - rl, out = [];
+        const RL = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).filter(l => l.bbox.y0 > rw.bbox.y1 - 0.3 * rh)
+          .sort((u, v) => u.bbox.y0 - v.bbox.y0).filter((l, i, A) => !i || l.bbox.y0 - A[i - 1].bbox.y0 > 0.6 * rh).slice(0, 10);
+        await w.setParameters({ tessedit_pageseg_mode: '7' });
+        for (const l of RL) {
+          const lh = l.bbox.y1 - l.bbox.y0, pad = 0.3 * lh, lz = 110 / (lh + 2 * pad);
+          const lc = document.createElement('canvas'); lc.width = rwid * lz; lc.height = 110;
+          const lx = lc.getContext('2d'); lx.fillStyle = '#fff'; lx.fillRect(0, 0, lc.width, lc.height);
+          lx.filter = 'grayscale(1)'; lx.drawImage(c, rl, l.bbox.y0 - pad, rwid, lh + 2 * pad, 0, 0, lc.width, lc.height);
+          let t = (await w.recognize(lc)).data.text.trim(); if (/פידבק|מקבוצ|בע"מ/.test(t)) break;
+          if ((t.match(/\d/g) || []).length >= 5) try {
+            ocrDigits ||= Tesseract.createWorker('eng', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int' }).then(async d => { await d.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789- ' }); return d; });
+            const ph = parseContact((await (await ocrDigits).recognize(lc)).data.text).phone; if (ph) t = t.replace(/[\d\s.-]{6,}/, ' ' + ph + ' ');
+          } catch { ocrDigits = null; }
+          t = t.replace(/[|=%_~₪]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (skip && (/\d+\/\d+|נית|יתוב/.test(t) || [more.address, more.city, name].some(v => v && v.slice(0, 4) === t.slice(0, 4)) || out.length === 0 && t.length < 25 && /^[א-ת\s"'\d,.-]+$/.test(t) && !out.length && skip++ < 3)) continue;
+          if (t.length > 2) out.push(t);
+        }
+        routing = out.join('\n');
+      }
+      await w.setParameters({ tessedit_pageseg_mode: '3' });
+      if (name) return { name, ...more, routing };
     }
     return { name: fallback };
   } catch (e) { console.warn('ocr', e); }
@@ -2817,6 +2845,7 @@ async function viewShipNew(view) {
       <div class="row"><input id="stask" placeholder="הערה לביצוע, למשל: להוסיף חטיף מתנה" style="flex:1"><button type="button" class="ghost" id="staskadd">+ הוספה</button></div>
     </details>
     <div id="sdel" class="list"></div>
+    <label for="sroute">🧭 ניתוב – הוראות הגעה לשליח<textarea id="sroute" rows="3" placeholder="אם יש – מועתק אוטומטית מהפתק"></textarea></label>
     <label class="exttoggle" for="sext"><input type="checkbox" id="sext" ${corr?.external ? 'checked' : ''}> 🚚 משלוח חיצוני</label>
     <p class="err" id="serr"></p>
     <button class="btn sun block big" id="ssend">📤 שליחה למחסן</button></form>`;
@@ -2842,8 +2871,8 @@ async function viewShipNew(view) {
         if (!view.isConnected) return;
         const set = (id, v) => { const el = q(id); if (v && el && !el.value.trim()) el.value = v; };
         if (!q('scust').dataset.typed) set('scust', r.name);
-        set('sphone', r.phone); set('saddr', r.address); set('scity', r.city);
-        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב'].filter(Boolean);
+        set('sphone', r.phone); set('saddr', r.address); set('scity', r.city); set('sroute', r.routing);
+        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב', r.routing && 'ניתוב'].filter(Boolean);
         q('socr').textContent = f.length ? `✨ זוהה מהפתק: ${f.join(', ')} – לבדוק` : 'לא הצלחתי לקרוא את הפתק – לצלם ישר וקרוב';
       });
     }
@@ -2869,7 +2898,7 @@ async function viewShipNew(view) {
     try {
       const photos = [];
       for (const x of files) photos.push(await uploadShipPhoto(x.f));
-      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, external: q('sext').checked, phone: q('sphone')?.value.trim() || null, city: q('scity')?.value.trim() || null, address: q('saddr')?.value.trim() || null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
+      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, external: q('sext').checked, phone: q('sphone')?.value.trim() || null, city: q('scity')?.value.trim() || null, address: q('saddr')?.value.trim() || null, routing: q('sroute').value.trim() || null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
         notes: q('snotes').value.trim() || null, correction_of: corr?.id || null, correction_reason: corr ? q('sreason').value.trim() : null,
         sent_from: await (async () => { try { return (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint || null; } catch { return null; } })() };
       const { data: sh, error } = await sb.from('shipments').insert(row).select('id').single();
@@ -2904,6 +2933,7 @@ async function viewShipView(view) {
     <div class="bigshots">${x.photos.map(p => urls[p] ? `<button type="button" class="shotbtn" data-view="${esc(urls[p])}"><img src="${esc(urls[p])}" alt="צילום חשבונית"></button>` : '').join('') || '<p class="muted">אין תמונות</p>'}</div>
     ${x.photos.length ? '<p class="muted" style="margin:0;font-size:.85rem">לחיצה על תמונה פותחת אותה במסך מלא · לחיצה כפולה מגדילה · אפשר לגרור ולהגדיל באצבעות</p>' : ''}
     ${x.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(x.notes)}</div>` : ''}
+    ${x.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(x.routing).replace(/\n/g, "<br>")}</div>` : ""}
     <h3>הערות לביצוע ${openReq ? `<span class="chip bad">${openReq} חובה פתוחות</span>` : T.length ? '<span class="chip ok">הכול טופל</span>' : ''}</h3>
     <div class="list" id="svtasks">${T.map(t => `<div class="item stask ${t.done_at ? 'done' : ''}" style="cursor:default">
       ${canTick ? `<button class="tick ${t.done_at ? 'on' : ''}" data-tick="${t.id}" aria-label="סימון">${t.done_at ? '✓' : ''}</button>` : `<span class="tick ${t.done_at ? 'on' : ''}">${t.done_at ? '✓' : ''}</span>`}
@@ -3364,12 +3394,16 @@ async function myJobs(open = true) {
   q = open ? q.not('status', 'in', '(delivered,cancelled)') : q.in('status', ['delivered', 'failed', 'cancelled']).gte('updated_at', new Date(Date.now() - 30 * 864e5).toISOString());
   const { data } = await q.order('stop_order', { nullsFirst: false }).order('ready_at'); return data || [];
 }
+const isFuture = j => j.delivery_date && j.delivery_date > todayIL();
+const isLate = j => j.delivery_date && j.delivery_date < todayIL() && !['delivered', 'cancelled'].includes(j.status);
+const ddm = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
 const jobCard = (j, n) => { const [ic, lb, cls] = DST[j.status];
   return `<button class="shipcard dcard" data-job="${j.id}">${n ? `<span class="stopn">${n}</span>` : ''}<span class="who"><b>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</b>
-    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.packages ? ` · 📦 ${j.packages} חבילות` : ''}</span>${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
+    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.packages ? ` · 📦 ${j.packages} חבילות` : ''}${j.delivery_date ? ` · 📅 ${ddm(j.delivery_date)}` : ''}</span>${isLate(j) ? '<span class="note">⏰ באיחור – היה אמור להימסר ב-' + ddm(j.delivery_date) + '</span>' : ''}${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
 
 async function viewCourier(view) {
-  const J = await myJobs(); if (currentRoute() !== 'home') return;
+  const ALL = await myJobs(); if (currentRoute() !== 'home') return;
+  const J = ALL.filter(j => !isFuture(j)), F = ALL.filter(isFuture).sort((a, b) => a.delivery_date.localeCompare(b.delivery_date));
   const on = sharing(), c = k => J.filter(j => j.status === k).length, pk = L => L.reduce((t, j) => t + (j.packages || 0), 0);
   const { count: done } = await sb.from('delivery_jobs').select('id', { count: 'exact', head: true }).eq('courier_id', me.id).eq('status', 'delivered').gte('delivered_at', new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
   view.innerHTML = `<section class="card"><div class="row"><h2>🛵 המשלוחים שלי</h2>
@@ -3378,7 +3412,8 @@ async function viewCourier(view) {
     <div class="strip"><div><b>${c('ready')}</b><small>מוכנים</small></div><div><b>${c('out') + c('arrived')}</b><small>בדרך</small></div><div><b>${done || 0}</b><small>נמסרו היום</small></div><div><b>${c('failed')}</b><small>חריגים</small></div></div>
     <p class="muted" style="margin:0">פתוחים: <b>${J.length}</b> משלוחים · <b>${pk(J)}</b> חבילות</p>
     <a class="btn block" href="#route">🗺️ תכנון מסלול</a></section>
-    <section class="shiplist">${J.map((j, i) => jobCard(j, j.stop_order ? i + 1 : 0)).join('') || '<section class="card"><p class="muted" style="margin:0">אין משלוחים כרגע 🎉 משלוח חדש יופיע כאן ברגע שהמחסן יסיים להכין.</p></section>'}</section>`;
+    <section class="shiplist">${J.map((j, i) => jobCard(j, j.stop_order ? i + 1 : 0)).join('') || '<section class="card"><p class="muted" style="margin:0">אין משלוחים להיום 🎉 משלוח חדש יופיע כאן ברגע שהמחסן יסיים להכין.</p></section>'}</section>
+    ${F.length ? `<details class="card"><summary><b>📅 משלוחים עתידיים (${F.length} · ${pk(F)} חבילות)</b></summary><div class="shiplist">${F.map(j => jobCard(j)).join('')}</div></details>` : ''}`;
   view.querySelector('#cshift').onclick = () => { try { localStorage.setItem('share-loc', on ? '0' : '1'); } catch {} on ? stopLoc() : startLoc(); renderView(); };
   view.querySelectorAll('[data-job]').forEach(b => b.onclick = () => openJob(+b.dataset.job));
   startLoc();
@@ -3395,8 +3430,9 @@ async function viewJob(view) {
   view.innerHTML = `<section class="card shipview"><div class="row"><button class="ghost" id="jback">→ חזרה</button><span class="chip ${cls}">${ic} ${lb}</span></div>
     <h2>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</h2>
     <p style="margin:0">${esc(jobAddr(j)) || '<b class="bad">⚠️ חסרה כתובת – לברר מול החנות</b>'}${j.phone ? ` · <a href="tel:${esc(j.phone)}">${esc(j.phone)}</a>` : ''}</p>
-    <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}${j.packages ? ` · <b>📦 ${j.packages} חבילות</b>` : ''}</p>
+    <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}${j.delivery_date ? ` · 📅 אספקה ${ddm(j.delivery_date)}${isLate(j) ? ' <b class="bad">⏰ באיחור</b>' : isFuture(j) ? ' (עתידי)' : ''}` : ''}${j.packages ? ` · <b>📦 ${j.packages} חבילות</b>` : ''}</p>
     ${j.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(j.notes)}</div>` : ''}
+    ${j.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(j.routing).replace(/0\d[\d-]{7,10}/g, m => `<a href="tel:${m}">📞 ${m}</a>`).replace(/\n/g, '<br>')}</div>` : ''}
     ${open && (mine || me.role === 'manager') ? `<div class="jbtns">
       <a class="btn sun" href="${nav}" target="_blank" rel="noopener">🧭 ניווט</a>${j.phone ? `<a class="btn sun" href="tel:${esc(j.phone)}">📞 התקשרות</a>` : ''}
       ${j.status === 'ready' ? '<button class="btn" data-ev="out">🛵 יצאתי לדרך</button>' : ''}${j.status === 'out' ? '<button class="btn" data-ev="arrived">📍 הגעתי</button>' : ''}
@@ -3451,7 +3487,7 @@ async function viewHist(view) {
 async function viewRoute(view) {
   let [J, { data: R }] = await Promise.all([myJobs(), sb.from('courier_routes').select('*').eq('courier_id', me.id).maybeSingle()]);
   if (currentRoute() !== 'route') return;
-  R ||= {}; J = J.filter(j => j.status !== 'failed');
+  R ||= {}; J = J.filter(j => j.status !== 'failed' && !isFuture(j));
   view.innerHTML = `<section class="card"><div class="row"><h2>🗺️ תכנון מסלול</h2><button class="ghost" id="rback">→ חזרה</button></div>
     ${['start', 'end'].map(k => `<label for="r${k}">${k === 'start' ? '🟢 נקודת יציאה' : '🏁 נקודת חזרה'}<div class="row"><input id="r${k}" style="flex:1" value="${esc(R[k + '_label'] || '')}" placeholder="כתובת או מיקום נוכחי"><button type="button" class="ghost" data-here="${k}">📍 כאן</button></div></label>`).join('')}
     <button class="btn block" id="rplan">✨ חישוב סדר עצירות</button><p class="muted" id="rinfo" style="margin:0">${R.distance_m ? `חישוב אחרון: ${(R.distance_m / 1000).toFixed(1)} ק״מ · כ-${Math.round(R.duration_s / 60)} דק׳ נסיעה (הערכה)` : ''}</p>
@@ -3489,25 +3525,32 @@ async function viewRoute(view) {
   drawMap(q('rmap'), [...(pt.start ? [{ ...pt.start, label: '🟢', cls: 'st' }] : []), ...J.map((j, i) => ({ lat: j.lat, lng: j.lng, label: String(i + 1) }))]);
 }
 
+const dfil = { dd: '', rd: '', st: '' };
 async function viewDeliv(view) {
-  const today = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+  const today = new Date(Date.now() - 60 * 864e5).toISOString(), tday = todayIL();
   const [N, br, { data: J }, { data: loc }] = await Promise.all([names(), branches(true),
-    sb.from('delivery_jobs').select('*').or(`status.not.in.(delivered,cancelled),updated_at.gte.${today}`).order('ready_at', { ascending: false }).limit(300),
+    sb.from('delivery_jobs').select('*').or(`status.not.in.(delivered,cancelled),updated_at.gte.${today}`).order('ready_at', { ascending: false }).limit(600),
     sb.from('courier_location').select('*')]);
   if (currentRoute() !== 'deliv') return;
-  const A = J || [], C = Object.entries(N).filter(([, p]) => p.role === 'courier' && p.active), cnt = f => A.filter(f).length;
+  const ALL = J || [], dToday = j => j.status === 'delivered' && todayIL(new Date(j.delivered_at)) === tday;
+  const A = ALL.filter(j => !['delivered', 'cancelled', 'failed'].includes(j.status) || todayIL(new Date(j.updated_at)) === tday), C = Object.entries(N).filter(([, p]) => p.role === 'courier' && p.active), cnt = f => A.filter(f).length;
   const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'עכשיו' : m < 60 ? `לפני ${m} דק׳` : `לפני ${Math.round(m / 60)} שע׳`; };
   view.innerHTML = `<section class="card"><h2>🛵 מעקב שליחים</h2>
     <div class="strip"><div><b>${cnt(j => j.status === 'ready' && !j.courier_id)}</b><small>ממתינים לשיבוץ</small></div><div><b>${cnt(j => j.status === 'ready')}</b><small>מוכנים</small></div>
-      <div><b>${cnt(j => ['out', 'arrived'].includes(j.status))}</b><small>במסירה</small></div><div><b>${cnt(j => j.status === 'delivered')}</b><small>נמסרו היום</small></div><div><b>${A.filter(j => j.status === 'delivered').reduce((t, j) => t + (j.packages || 0), 0)}</b><small>חבילות נמסרו</small></div><div><b>${cnt(j => j.status === 'failed')}</b><small>חריגים</small></div></div>
+      <div><b>${cnt(j => ['out', 'arrived'].includes(j.status))}</b><small>במסירה</small></div><div><b>${cnt(isLate)}</b><small>באיחור</small></div><div><b>${cnt(dToday)}</b><small>נמסרו היום</small></div><div><b>${A.filter(dToday).reduce((t, j) => t + (j.packages || 0), 0)}</b><small>חבילות נמסרו</small></div><div><b>${cnt(j => j.status === 'failed')}</b><small>חריגים</small></div></div>
     <div id="dmap" class="rmap"></div><p class="muted" style="margin:0;font-size:.85rem">📍 מיקום שליח = הנקודה האחרונה שהטלפון שלו שלח כשהאפליקציה הייתה פתוחה. מסלול וכתובת לקוח הם נתונים נפרדים.</p></section>
     <section class="card"><h3>שליחים</h3><div class="list">${C.map(([id, p]) => { const l = (loc || []).find(x => x.courier_id === id), mine = A.filter(j => j.courier_id === id);
       const stale = !l || Date.now() - new Date(l.received_at) > 10 * 60000;
       return `<div class="item" style="cursor:default"><span class="who"><b>${esc(p.full_name)}</b><span>${mine.filter(j => !['delivered', 'cancelled'].includes(j.status)).length} פתוחים · ${mine.filter(j => j.status === 'delivered').length} משלוחים · ${mine.filter(j => j.status === 'delivered').reduce((t, j) => t + (j.packages || 0), 0)} חבילות נמסרו היום</span>
         <span class="${stale ? 'bad' : 'ok'}">${l ? `📍 ${stale ? 'לא מעודכן – ' : ''}${ago(l.received_at)} · ±${Math.round(l.acc || 0)}מ׳` : '📍 אין מיקום'}</span></span></div>`; }).join('') || '<p class="muted">אין שליחים. מוסיפים עובד עם הרשאה "שליח".</p>'}</div></section>
-    <section class="card"><h3>משלוחים</h3><div class="shiplist">${A.map(j => jobCard(j).replace('</span></button>', `</span><small class="muted">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')}</small></button>`)).join('') || '<p class="muted">אין משלוחים היום</p>'}</div></section>
+    <section class="card"><h3>משלוחים</h3>
+      <div class="grid2"><label for="fdd">📅 תאריך אספקה<input id="fdd" type="date" value="${dfil.dd}"></label><label for="frd">🏭 תאריך הכנה<input id="frd" type="date" value="${dfil.rd}"></label></div>
+      <label for="fst">סטטוס<select id="fst"><option value="">הכול</option>${Object.entries(DST).map(([k, v]) => `<option value="${k}" ${dfil.st === k ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}<option value="late" ${dfil.st === 'late' ? 'selected' : ''}>⏰ באיחור</option><option value="future" ${dfil.st === 'future' ? 'selected' : ''}>📅 עתידי</option></select></label>
+      <div class="shiplist">${(dfil.dd || dfil.rd || dfil.st ? ALL.filter(j => (!dfil.dd || j.delivery_date === dfil.dd) && (!dfil.rd || todayIL(new Date(j.ready_at)) === dfil.rd)
+        && (!dfil.st || (dfil.st === 'late' ? isLate(j) : dfil.st === 'future' ? isFuture(j) : j.status === dfil.st))) : A).map(j => jobCard(j).replace('</span></button>', `</span><small class="muted">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')}</small></button>`)).join('') || '<p class="muted">אין משלוחים היום</p>'}</div></section>
     <section class="card"><h3>שליח ברירת מחדל לכל סניף</h3>${br.map(b => `<label for="dc${b.id}">${esc(b.name)}<select id="dc${b.id}" data-br="${b.id}"><option value="">— ללא —</option>${C.map(([id, p]) => `<option value="${id}" ${b.default_courier === id ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></label>`).join('')}</section>`;
   view.querySelectorAll('[data-job]').forEach(b => b.onclick = () => openJob(+b.dataset.job));
+  [['fdd', 'dd'], ['frd', 'rd'], ['fst', 'st']].forEach(([id, k]) => view.querySelector('#' + id).onchange = e => { dfil[k] = e.target.value; renderView(); });
   view.querySelectorAll('[data-br]').forEach(s => s.onchange = async () => { const { error } = await sb.from('branches').update({ default_courier: s.value || null }).eq('id', +s.dataset.br); toast(error ? 'השמירה נכשלה' : 'נשמר ✓'); branches(true); });
   drawMap(view.querySelector('#dmap'), [...(loc || []).map(l => ({ lat: l.lat, lng: l.lng, label: '🛵 ' + (N[l.courier_id]?.full_name || ''), cls: Date.now() - new Date(l.received_at) > 10 * 60000 ? 'stale' : 'cour' })),
     ...A.filter(j => !['delivered', 'cancelled'].includes(j.status)).map(j => ({ lat: j.lat, lng: j.lng, label: '📦' }))]);
