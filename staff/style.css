@@ -545,3 +545,10 @@ body:has(.infopage) .top,body:has(.infopage) .nav{display:none}
 .exttoggle:has(input:checked){background:#F5F3FF;border-style:solid}
 .shipcard .note{background:#FEF08A;color:#422006!important;font-weight:700;border-radius:8px;padding:3px 8px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .shipnote{background:#FEF08A;color:#422006;border-inline-start:6px solid #CA8A04;font-size:1.05rem;display:grid;gap:4px}
+/* צפייה בתמונה במסך מלא (כמו וואטסאפ) */
+.shotbtn{padding:0;border:0;background:none;display:block;width:100%;cursor:zoom-in}
+.imgviewer{position:fixed;inset:0;z-index:1000;background:#000;display:grid;place-items:center;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.imgviewer img{max-width:100vw;max-height:100dvh;object-fit:contain;transform-origin:center;will-change:transform;-webkit-user-drag:none;pointer-events:none}
+.ivbar{position:absolute;top:0;inset-inline:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:linear-gradient(#000a,#0000);color:#fff}
+.ivbar button{width:48px;height:48px;border-radius:50%;border:0;background:#fff2;color:#fff;font-size:1.4rem}
+body.inviewer{overflow:hidden}

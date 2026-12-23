@@ -2641,6 +2641,63 @@ async function uploadShipPhoto(file) {
   if (error) throw new Error('העלאת התמונה נכשלה. נסו שוב.');
   return path;
 }
+// צפייה בתמונה במסך מלא, כמו בוואטסאפ: לחיצה כפולה מגדילה במקום שנלחץ (ושוב – מקטינה),
+// צביטה בשתי אצבעות להגדלה, גרירה להזזה כשמוגדל, החלקה הצידה לתמונה הבאה, החלקה למטה/✕ לסגירה
+function imageViewer(list, start = 0) {
+  let i = start, sc = 1, tx = 0, ty = 0, rot = 0;
+  const d = document.createElement('div'); d.className = 'imgviewer';
+  d.innerHTML = `<div class="ivbar"><button type="button" data-x aria-label="סגירה">✕</button><span></span><button type="button" data-r aria-label="סיבוב">⟳</button></div><img alt="">`;
+  document.body.append(d); document.body.classList.add('inviewer');
+  const img = d.querySelector('img'), cnt = d.querySelector('.ivbar span');
+  const apply = (anim) => { img.style.transition = anim ? 'transform .2s' : 'none'; img.style.transform = `translate(${tx}px,${ty}px) scale(${sc}) rotate(${rot}deg)`; };
+  const show = () => { sc = 1; tx = ty = 0; rot = 0; img.src = list[i]; cnt.textContent = list.length > 1 ? `${i + 1} / ${list.length}` : ''; apply(); };
+  const close = () => { d.remove(); document.body.classList.remove('inviewer'); removeEventListener('popstate', close); };
+  history.pushState({ iv: 1 }, ''); addEventListener('popstate', close);
+  d.querySelector('[data-x]').onclick = () => history.back();
+  d.querySelector('[data-r]').onclick = () => { rot = (rot + 90) % 360; apply(true); };
+  const clamp = () => { if (sc <= 1) { sc = 1; tx = ty = 0; return; } const mx = (sc - 1) * innerWidth / 2 + 40, my = (sc - 1) * innerHeight / 2 + 40; tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty)); };
+  const zoomAt = (x, y, ns) => { const cx = x - innerWidth / 2, cy = y - innerHeight / 2; tx = cx - (cx - tx) * ns / sc; ty = cy - (cy - ty) * ns / sc; sc = ns; clamp(); };
+  const pts = new Map(); let lastTap = 0, start0 = null, pinch0 = null, moved = false;
+  d.addEventListener('pointerdown', e => {
+    if (e.target.closest('.ivbar')) return;
+    d.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false;
+    if (pts.size === 1) start0 = { x: e.clientX, y: e.clientY, tx, ty };
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = { dist: Math.hypot(a.x - b.x, a.y - b.y), sc, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; }
+  });
+  d.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2 && pinch0) {
+      const [a, b] = [...pts.values()]; moved = true;
+      zoomAt(pinch0.mx, pinch0.my, Math.max(1, Math.min(6, pinch0.sc * Math.hypot(a.x - b.x, a.y - b.y) / pinch0.dist))); apply();
+    } else if (pts.size === 1 && start0) {
+      const dx = e.clientX - start0.x, dy = e.clientY - start0.y;
+      if (Math.abs(dx) + Math.abs(dy) > 8) moved = true;
+      if (sc > 1) { tx = start0.tx + dx; ty = start0.ty + dy; clamp(); } else { tx = dx; ty = Math.max(0, dy); }
+      apply();
+    }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size === 1) { const [p] = [...pts.values()]; start0 = { x: p.x, y: p.y, tx, ty }; pinch0 = null; return; }
+    if (pts.size) return;
+    pinch0 = null;
+    if (sc === 1 && start0 && moved) {  // לא מוגדל: החלקה לתמונה אחרת או למטה לסגירה
+      const dx = e.clientX - start0.x, dy = e.clientY - start0.y;
+      if (dy > 120 && Math.abs(dy) > Math.abs(dx)) return history.back();
+      if (Math.abs(dx) > 70 && list.length > 1) { i = (i + (dx < 0 ? 1 : -1) + list.length) % list.length; return show(); }
+      tx = ty = 0; apply(true); return;
+    }
+    if (!moved) {  // לחיצה כפולה: הגדלה במקום שנלחץ / חזרה לגודל רגיל
+      const now = Date.now();
+      if (now - lastTap < 320) { if (sc > 1) { sc = 1; tx = ty = 0; } else zoomAt(e.clientX, e.clientY, 2.8); apply(true); lastTap = 0; }
+      else lastTap = now;
+    }
+  };
+  d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
+  show();
+}
 function openShip(id) { shipId = id; try { sessionStorage.setItem('ship-id', id); } catch {} goTo('shipview'); }
 
 async function viewShip(view) {
@@ -2769,8 +2826,8 @@ async function viewShipView(view) {
     <h2>${x.customer_name ? esc(x.customer_name) + ' <small class="muted">#' + x.id + '</small>' : 'משלוח #' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}</h2>
     ${x.correction_of ? `<p class="att brand" style="margin:0">🔁 רשומת תיקון למשלוח <a href="#" data-goto="${x.correction_of}">#${x.correction_of}</a>${x.correction_reason ? ' · ' + esc(x.correction_reason) : ''}</p>` : ''}
     <p class="muted" style="margin:0">נשלח ע״י <b>${esc(nameOf(map, x.created_by))}</b> · ${fmtTime(x.created_at)}${x.invoice_no ? ' · 🧾 ' + esc(x.invoice_no) : ''}${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}</p>
-    <div class="bigshots">${x.photos.map(p => urls[p] ? `<a href="${esc(urls[p])}" target="_blank" rel="noopener"><img src="${esc(urls[p])}" alt="צילום חשבונית"></a>` : '').join('') || '<p class="muted">אין תמונות</p>'}</div>
-    ${x.photos.length ? '<p class="muted" style="margin:0;font-size:.85rem">לחיצה על תמונה פותחת אותה בגודל מלא להגדלה</p>' : ''}
+    <div class="bigshots">${x.photos.map(p => urls[p] ? `<button type="button" class="shotbtn" data-view="${esc(urls[p])}"><img src="${esc(urls[p])}" alt="צילום חשבונית"></button>` : '').join('') || '<p class="muted">אין תמונות</p>'}</div>
+    ${x.photos.length ? '<p class="muted" style="margin:0;font-size:.85rem">לחיצה על תמונה פותחת אותה במסך מלא · לחיצה כפולה מגדילה · אפשר לגרור ולהגדיל באצבעות</p>' : ''}
     ${x.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(x.notes)}</div>` : ''}
     <h3>הערות לביצוע ${openReq ? `<span class="chip bad">${openReq} חובה פתוחות</span>` : T.length ? '<span class="chip ok">הכול טופל</span>' : ''}</h3>
     <div class="list" id="svtasks">${T.map(t => `<div class="item stask ${t.done_at ? 'done' : ''}" style="cursor:default">
@@ -2793,6 +2850,8 @@ async function viewShipView(view) {
   const q = id => view.querySelector('#' + id), err = m => (q('sverr').textContent = m);
   const act = async (b, fn, ok) => { if (!b) return; b.onclick = async () => { b.disabled = true; const e = await fn(); if (e) { b.disabled = false; return err(e.message || e); } if (ok) toast(ok); renderView(); }; };
   q('svback').onclick = () => goTo('ship');
+  const shots = [...view.querySelectorAll('[data-view]')].map(b => b.dataset.view);
+  view.querySelectorAll('[data-view]').forEach((b, i) => b.onclick = () => imageViewer(shots, i));
   view.querySelectorAll('[data-goto]').forEach(a => a.onclick = e => { e.preventDefault(); shipId = +a.dataset.goto; try { sessionStorage.setItem('ship-id', shipId); } catch {} renderView(); });
   act(q('svclaim'), async () => { const { data, error } = await sb.from('shipments').update({ status: 'preparing' }).eq('id', x.id).eq('status', 'pending').select('id');
     return error || (!data?.length ? 'מישהו אחר כבר לקח את המשלוח' : null); }, 'המשלוח אצלך 🟠');
