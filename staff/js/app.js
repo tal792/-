@@ -1596,7 +1596,14 @@ async function viewReports(view) {
   const kinds = Object.entries(KINDS).map(([k, [i, l]]) => ({ i, l, n: R.filter(r => r.kind === k).length }));
   const maxDay = Math.max(1, ...byDay.map(x => x.n));
 
+  const { data: DJ } = await sb.from('delivery_jobs').select('courier_id,status,packages,ready_at,delivered_at').gte('ready_at', fromTs).lt('ready_at', toTs);
+  const dj = DJ || [], sumP = L => L.reduce((t, j) => t + (j.packages || 0), 0), dDone = dj.filter(j => j.status === 'delivered'), dFail = dj.filter(j => j.status === 'failed');
+  const dCour = [...new Set(dj.map(j => j.courier_id))].map(id => { const m = dj.filter(j => j.courier_id === id), md = m.filter(j => j.status === 'delivered');
+    return `<tr><td>${esc(map[id]?.full_name || 'לא שובץ')}</td><td>${m.length}</td><td>${sumP(m)}</td><td>${md.length}</td><td>${sumP(md)}</td></tr>`; }).join('');
   view.innerHTML = `
+    <section class="card"><h3>🛵 משלוחים וחבילות</h3><p class="muted" style="margin:0;font-size:.85rem">משלוחים פנימיים שהוכנו בתקופה (לפי שעת הכנה). משלוח = הזמנה; חבילות = יחידות פיזיות שהמחסן הכין.</p>
+      <p style="margin:0">הוכנו: <b>${dj.length}</b> משלוחים · <b>${sumP(dj)}</b> חבילות · נמסרו: <b>${dDone.length}</b> משלוחים · <b>${sumP(dDone)}</b> חבילות · לא נמסרו: <b>${dFail.length}</b></p>
+      ${dCour ? `<div class="tablewrap"><table><tr><th>שליח</th><th>משלוחים</th><th>חבילות</th><th>נמסרו</th><th>חבילות נמסרו</th></tr>${dCour}</table></div>` : ''}</section>
   <section class="card">
     <div class="seg" role="tablist"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
     <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
@@ -2770,14 +2777,11 @@ async function viewShipNew(view) {
       + '<label class="shot add" for="sfile">📷<span>' + (files.length ? 'עוד תמונה' : 'צילום / גלריה') + '</span></label>';
     q('sshots').querySelectorAll('[data-rmf]').forEach(b => b.onclick = () => { files.splice(+b.dataset.rmf, 1); paintShots(); });
   };
-  const N = await names(), couriers = Object.entries(N).filter(([, p]) => p.role === 'courier' && p.active);
-  const paintDel = () => { const ext = q('sext').checked, b = br.find(x => x.id === +q('sbr').value);
-    const cur = q('scour')?.value || (couriers.some(([id]) => id === b?.default_courier) ? b.default_courier : '');
-    q('sdel').innerHTML = ext ? '' : `<label for="scour">🛵 שליח${couriers.length ? '' : ' (אין שליחים פעילים)'}<select id="scour"><option value="">— לבחור שליח —</option>${couriers.map(([id, p]) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></label>
-      <div class="grid2"><label for="sphone">טלפון לקוח<input id="sphone" type="tel" inputmode="tel" value="${esc(q('sphone')?.value || corr?.phone || '')}"></label>
+  const paintDel = () => { const ext = q('sext').checked;
+    q('sdel').innerHTML = ext ? '' : `<div class="grid2"><label for="sphone">טלפון לקוח<input id="sphone" type="tel" inputmode="tel" value="${esc(q('sphone')?.value || corr?.phone || '')}"></label>
       <label for="scity">יישוב<input id="scity" value="${esc(q('scity')?.value || corr?.city || '')}"></label></div>
       <label for="saddr">כתובת (רחוב, מספר, דירה)<input id="saddr" value="${esc(q('saddr')?.value || corr?.address || '')}" placeholder="אפשר להשלים אחר כך"></label>`; };
-  paintDel(); q('sext').onchange = () => { if (q('scour')) q('scour').value = ''; paintDel(); }; q('sbr').addEventListener('change', () => { if (q('scour')) q('scour').value = ''; paintDel(); });
+  paintDel(); q('sext').onchange = paintDel;
   q('scust').oninput = () => { q('scust').dataset.typed = 1; q('socr').textContent = ''; };
   q('sfile').onchange = e => {
     const first = !files.length;
@@ -2803,7 +2807,6 @@ async function viewShipNew(view) {
     e.preventDefault();
     const err = m => (q('serr').textContent = m), btn = q('ssend');
     if (!files.length && !corr) return err('צריך לצרף לפחות תמונה אחת של החשבונית או הפתק');
-    if (!q('sext').checked && couriers.length && !q('scour').value) return err('צריך לבחור שליח למשלוח פנימי (או לסמן משלוח חיצוני)');
     const inv = q('sinv').value.trim();
     if (inv && !btn.dataset.sure) {  // חשבונית כפולה
       const { data: dup } = await sb.from('shipments').select('id, created_at').eq('invoice_no', inv).gte('created_at', new Date(Date.now() - 60 * 864e5).toISOString()).limit(1);
@@ -2813,7 +2816,7 @@ async function viewShipNew(view) {
     try {
       const photos = [];
       for (const x of files) photos.push(await uploadShipPhoto(x.f));
-      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, external: q('sext').checked, courier_id: (!q('sext').checked && q('scour')?.value) || null, phone: q('sphone')?.value.trim() || null, city: q('scity')?.value.trim() || null, address: q('saddr')?.value.trim() || null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
+      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, external: q('sext').checked, phone: q('sphone')?.value.trim() || null, city: q('scity')?.value.trim() || null, address: q('saddr')?.value.trim() || null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
         notes: q('snotes').value.trim() || null, correction_of: corr?.id || null, correction_reason: corr ? q('sreason').value.trim() : null,
         sent_from: await (async () => { try { return (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint || null; } catch { return null; } })() };
       const { data: sh, error } = await sb.from('shipments').insert(row).select('id').single();
@@ -2874,7 +2877,7 @@ async function viewShipView(view) {
   view.querySelectorAll('[data-goto]').forEach(a => a.onclick = e => { e.preventDefault(); shipId = +a.dataset.goto; try { sessionStorage.setItem('ship-id', shipId); } catch {} renderView(); });
   act(q('svclaim'), async () => { const { data, error } = await sb.from('shipments').update({ status: 'preparing' }).eq('id', x.id).eq('status', 'pending').select('id');
     return error || (!data?.length ? 'מישהו אחר כבר לקח את המשלוח' : null); }, 'המשלוח אצלך 🟠');
-  act(q('svdone'), async () => (await sb.from('shipments').update({ status: 'ready' }).eq('id', x.id)).error, 'הוכן במחסן ✅ החנות קיבלה התראה');
+  if (q('svdone')) q('svdone').onclick = () => readyDialog(x);
   act(q('svrelease'), async () => (await sb.from('shipments').update({ status: 'pending' }).eq('id', x.id)).error, 'המשלוח שוחרר');
   const del = q('svdel');
   if (del) del.onclick = async () => { if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'ללחוץ שוב לאישור הביטול'; return; }
@@ -3310,16 +3313,17 @@ async function myJobs(open = true) {
 }
 const jobCard = (j, n) => { const [ic, lb, cls] = DST[j.status];
   return `<button class="shipcard dcard" data-job="${j.id}">${n ? `<span class="stopn">${n}</span>` : ''}<span class="who"><b>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</b>
-    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}</span>${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
+    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.packages ? ` · 📦 ${j.packages} חבילות` : ''}</span>${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
 
 async function viewCourier(view) {
   const J = await myJobs(); if (currentRoute() !== 'home') return;
-  const on = sharing(), c = k => J.filter(j => j.status === k).length;
+  const on = sharing(), c = k => J.filter(j => j.status === k).length, pk = L => L.reduce((t, j) => t + (j.packages || 0), 0);
   const { count: done } = await sb.from('delivery_jobs').select('id', { count: 'exact', head: true }).eq('courier_id', me.id).eq('status', 'delivered').gte('delivered_at', new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
   view.innerHTML = `<section class="card"><div class="row"><h2>🛵 המשלוחים שלי</h2>
       <button class="btn ${on ? '' : 'sun'}" id="cshift">${on ? '⏹ סיום משמרת' : '▶️ התחלת משמרת'}</button></div>
     ${on ? '<p class="att ok" style="margin:0">📍 המיקום שלך משותף עם המנהל בזמן שהאפליקציה פתוחה. בסיום – "סיום משמרת".</p>' : '<p class="muted" style="margin:0">המיקום לא משותף. "התחלת משמרת" משתפת מיקום עם המנהל רק בזמן העבודה.</p>'}
     <div class="strip"><div><b>${c('ready')}</b><small>מוכנים</small></div><div><b>${c('out') + c('arrived')}</b><small>בדרך</small></div><div><b>${done || 0}</b><small>נמסרו היום</small></div><div><b>${c('failed')}</b><small>חריגים</small></div></div>
+    <p class="muted" style="margin:0">פתוחים: <b>${J.length}</b> משלוחים · <b>${pk(J)}</b> חבילות</p>
     <a class="btn block" href="#route">🗺️ תכנון מסלול</a></section>
     <section class="shiplist">${J.map((j, i) => jobCard(j, j.stop_order ? i + 1 : 0)).join('') || '<section class="card"><p class="muted" style="margin:0">אין משלוחים כרגע 🎉 משלוח חדש יופיע כאן ברגע שהמחסן יסיים להכין.</p></section>'}</section>`;
   view.querySelector('#cshift').onclick = () => { try { localStorage.setItem('share-loc', on ? '0' : '1'); } catch {} on ? stopLoc() : startLoc(); renderView(); };
@@ -3338,7 +3342,7 @@ async function viewJob(view) {
   view.innerHTML = `<section class="card shipview"><div class="row"><button class="ghost" id="jback">→ חזרה</button><span class="chip ${cls}">${ic} ${lb}</span></div>
     <h2>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</h2>
     <p style="margin:0">${esc(jobAddr(j)) || '<b class="bad">⚠️ חסרה כתובת – לברר מול החנות</b>'}${j.phone ? ` · <a href="tel:${esc(j.phone)}">${esc(j.phone)}</a>` : ''}</p>
-    <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}</p>
+    <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}${j.packages ? ` · <b>📦 ${j.packages} חבילות</b>` : ''}</p>
     ${j.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(j.notes)}</div>` : ''}
     ${open && (mine || me.role === 'manager') ? `<div class="jbtns">
       <a class="btn sun" href="${nav}" target="_blank" rel="noopener">🧭 ניווט</a>${j.phone ? `<a class="btn sun" href="tel:${esc(j.phone)}">📞 התקשרות</a>` : ''}
@@ -3387,7 +3391,7 @@ function jobEvent(j, type) {
 
 async function viewHist(view) {
   const J = await myJobs(false); if (currentRoute() !== 'hist') return;
-  view.innerHTML = `<section class="card"><h2>🕘 היסטוריה (30 יום)</h2></section><section class="shiplist">${J.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(j => jobCard(j)).join('') || '<section class="card"><p class="muted" style="margin:0">אין עדיין משלוחים שהסתיימו</p></section>'}</section>`;
+  view.innerHTML = `<section class="card"><h2>🕘 היסטוריה (30 יום)</h2><p class="muted" style="margin:0">נמסרו: <b>${J.filter(j => j.status === 'delivered').length}</b> משלוחים · <b>${J.filter(j => j.status === 'delivered').reduce((t, j) => t + (j.packages || 0), 0)}</b> חבילות</p></section><section class="shiplist">${J.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(j => jobCard(j)).join('') || '<section class="card"><p class="muted" style="margin:0">אין עדיין משלוחים שהסתיימו</p></section>'}</section>`;
   view.querySelectorAll('[data-job]').forEach(b => b.onclick = () => openJob(+b.dataset.job));
 }
 
@@ -3442,11 +3446,11 @@ async function viewDeliv(view) {
   const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'עכשיו' : m < 60 ? `לפני ${m} דק׳` : `לפני ${Math.round(m / 60)} שע׳`; };
   view.innerHTML = `<section class="card"><h2>🛵 מעקב שליחים</h2>
     <div class="strip"><div><b>${cnt(j => j.status === 'ready' && !j.courier_id)}</b><small>ממתינים לשיבוץ</small></div><div><b>${cnt(j => j.status === 'ready')}</b><small>מוכנים</small></div>
-      <div><b>${cnt(j => ['out', 'arrived'].includes(j.status))}</b><small>במסירה</small></div><div><b>${cnt(j => j.status === 'delivered')}</b><small>נמסרו היום</small></div><div><b>${cnt(j => j.status === 'failed')}</b><small>חריגים</small></div></div>
+      <div><b>${cnt(j => ['out', 'arrived'].includes(j.status))}</b><small>במסירה</small></div><div><b>${cnt(j => j.status === 'delivered')}</b><small>נמסרו היום</small></div><div><b>${A.filter(j => j.status === 'delivered').reduce((t, j) => t + (j.packages || 0), 0)}</b><small>חבילות נמסרו</small></div><div><b>${cnt(j => j.status === 'failed')}</b><small>חריגים</small></div></div>
     <div id="dmap" class="rmap"></div><p class="muted" style="margin:0;font-size:.85rem">📍 מיקום שליח = הנקודה האחרונה שהטלפון שלו שלח כשהאפליקציה הייתה פתוחה. מסלול וכתובת לקוח הם נתונים נפרדים.</p></section>
     <section class="card"><h3>שליחים</h3><div class="list">${C.map(([id, p]) => { const l = (loc || []).find(x => x.courier_id === id), mine = A.filter(j => j.courier_id === id);
       const stale = !l || Date.now() - new Date(l.received_at) > 10 * 60000;
-      return `<div class="item" style="cursor:default"><span class="who"><b>${esc(p.full_name)}</b><span>${mine.filter(j => !['delivered', 'cancelled'].includes(j.status)).length} פתוחים · ${mine.filter(j => j.status === 'delivered').length} נמסרו היום</span>
+      return `<div class="item" style="cursor:default"><span class="who"><b>${esc(p.full_name)}</b><span>${mine.filter(j => !['delivered', 'cancelled'].includes(j.status)).length} פתוחים · ${mine.filter(j => j.status === 'delivered').length} משלוחים · ${mine.filter(j => j.status === 'delivered').reduce((t, j) => t + (j.packages || 0), 0)} חבילות נמסרו היום</span>
         <span class="${stale ? 'bad' : 'ok'}">${l ? `📍 ${stale ? 'לא מעודכן – ' : ''}${ago(l.received_at)} · ±${Math.round(l.acc || 0)}מ׳` : '📍 אין מיקום'}</span></span></div>`; }).join('') || '<p class="muted">אין שליחים. מוסיפים עובד עם הרשאה "שליח".</p>'}</div></section>
     <section class="card"><h3>משלוחים</h3><div class="shiplist">${A.map(j => jobCard(j).replace('</span></button>', `</span><small class="muted">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')}</small></button>`)).join('') || '<p class="muted">אין משלוחים היום</p>'}</div></section>
     <section class="card"><h3>שליח ברירת מחדל לכל סניף</h3>${br.map(b => `<label for="dc${b.id}">${esc(b.name)}<select id="dc${b.id}" data-br="${b.id}"><option value="">— ללא —</option>${C.map(([id, p]) => `<option value="${id}" ${b.default_courier === id ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></label>`).join('')}</section>`;
@@ -3454,4 +3458,24 @@ async function viewDeliv(view) {
   view.querySelectorAll('[data-br]').forEach(s => s.onchange = async () => { const { error } = await sb.from('branches').update({ default_courier: s.value || null }).eq('id', +s.dataset.br); toast(error ? 'השמירה נכשלה' : 'נשמר ✓'); branches(true); });
   drawMap(view.querySelector('#dmap'), [...(loc || []).map(l => ({ lat: l.lat, lng: l.lng, label: '🛵 ' + (N[l.courier_id]?.full_name || ''), cls: Date.now() - new Date(l.received_at) > 10 * 60000 ? 'stale' : 'cour' })),
     ...A.filter(j => !['delivered', 'cancelled'].includes(j.status)).map(j => ({ lat: j.lat, lng: j.lng, label: '📦' }))]);
+}
+
+// סיום הכנה: שליח (פנימי) + מספר חבילות → shipment_mark_ready (אטומי בשרת)
+async function readyDialog(x) {
+  const N = await names(), br = await branches(), C = Object.entries(N).filter(([, p]) => p.role === 'courier' && p.active);
+  const def = br.find(b => b.id === x.branch_id)?.default_courier;
+  const d = openDialog(`<form class="card" method="dialog"><h2>✅ הוכן במחסן</h2><p class="muted" style="margin:0">${esc(x.customer_name || 'משלוח #' + x.id)}</p>
+    ${x.external ? '<p class="extbadge big">🚚 משלוח חיצוני – בלי שליח פנימי</p>' : `<label for="rdc">🛵 שליח (חובה)<select id="rdc" required><option value="">— לבחור שליח —</option>${C.map(([id, p]) => `<option value="${id}" ${id === def ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></label>`}
+    <label for="rdp">📦 מספר חבילות שהוכנו בפועל (חובה)<input id="rdp" type="number" inputmode="numeric" min="1" max="999" required></label>
+    <p class="err" id="rde"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="rdok">${x.external ? 'אישור הכנה' : 'אישור הכנה והעברה לשליח'}</button></div></form>`);
+  const q = id => d.querySelector('#' + id), e = m => (q('rde').textContent = m);
+  q('rdok').onclick = async ev => { ev.preventDefault();
+    const n = +q('rdp').value, c = q('rdc')?.value || null;
+    if (!x.external && !c) return e('צריך לבחור שליח');
+    if (!Number.isInteger(n) || n < 1 || n > 999) return e('צריך מספר חבילות תקין (1–999)');
+    q('rdok').disabled = true;
+    const { error } = await sb.rpc('shipment_mark_ready', { p_id: x.id, p_courier: c, p_packages: n });
+    if (error) { q('rdok').disabled = false; return e(error.message); }
+    d.close(); toast(x.external ? 'הוכן במחסן ✅' : `הוכן ✅ הועבר ל${N[c]?.full_name || 'שליח'}`); renderView();
+  };
 }

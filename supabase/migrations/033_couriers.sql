@@ -3,3 +3,7 @@
 -- courier_location (נקודה אחרונה), courier_routes. RPC: delivery_event, delivery_reassign, delivery_patch, courier_ping.
 -- טריגר shipments_to_delivery: "הוכן במחסן" במשלוח פנימי → משימת מסירה + פוש לשליח (או למנהל אם אין שליח פעיל).
 -- חיצוני: courier_id מאופס בשרת ואין משימה. הקוד המלא הוחל ישירות ב-Supabase.
+-- 036/037 (הוחלו): shipments.packages + delivery_jobs.packages. שליח נבחר רק בסיום הכנה:
+-- RPC shipment_mark_ready(p_id, p_courier, p_packages) – is_warehouse(), נעילת שורה, שליח פעיל חובה בפנימי, 1–999 חבילות,
+-- עדכון אחד (courier_id, packages, status=ready) → shipments_to_delivery מעביר packages למשימה.
+-- טריגר shipments_ready_rule חוסם ready ישיר בלי חבילות/שליח; חיצוני → courier_id=null.
