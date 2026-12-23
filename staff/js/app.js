@@ -2616,6 +2616,23 @@ function pickCustomer(text) {
   }
   return '';
 }
+// טלפון (05X או קווי, לא של החנות) + כתובת: שורה ראשונה רחוב, שנייה יישוב
+function parseContact(t) {
+  const out = {}, lines = t.split('\n').map(x => x.trim()).filter(Boolean);
+  const fix = x => x.replace(/[Oo]/g, '0').replace(/[|Il]/g, '1');
+  for (const re of [/0\s?5\d[\s.-]?\d{3}[\s.-]?\d{3,4}/, /0[2-9][\s.-]?\d{7}/]) {
+    const m = lines.map(l => fix(l).match(re)).find(Boolean); const d = m?.[0].replace(/\D/g, '');
+    if (d && d.length >= 9 && !/^049[56]9/.test(d)) { out.phone = d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3) : d.slice(0, 2) + '-' + d.slice(2); break; }
+  }
+  const heb = l => (l.match(/[א-ת"']{2,}/g) || []).join(' ');
+  const okA = l => !/\d{5,}/.test(l.replace(/[\s-]/g, '')) && !/נבחר/.test(l);
+  let ai = lines.findIndex(l => okA(l) && /[א-ת]{2,}\s*\d{1,3}\s*\/\s*[א-ת]/.test(l));  // "דולב 10/א"
+  if (ai < 0) ai = lines.findIndex(l => okA(l) && /[א-ת]{2,}\s*\d{1,3}(\s|$)/.test(l));
+  if (ai >= 0) out.address = lines[ai].match(/[א-ת"' ]*[א-ת]{2,}\s*\d{1,3}\s*\/?\s*[א-ת]?/)[0].trim();
+  const cands = lines.slice(ai + 1).filter(l => !/נבחר/.test(l) && !/\d{5,}/.test(l.replace(/[\s-]/g, ''))).map(heb).filter(x => x.length >= 4);
+  if (cands.length) out.city = cands.sort((x, y) => y.replace(/\s/g, '').length - x.replace(/\s/g, '').length)[0];
+  return out;
+}
 let ocrWorker = null;
 // השם תמיד מודפס בשורה שמתחת ל"לכבוד:" – מוצאים את המילה, חותכים את השורה שמתחתיה ומגדילים, וקוראים רק אותה
 const cleanName = t => { const w = (t.match(/[\u05d0-\u05ea]+["'׳״]?[\u05d0-\u05ea]*/g) || []).filter((x, i, A) => x.length >= 2 && x !== A[i - 1] && !OCR_STOP.has(x)); return w.slice(0, 3).join(' '); };
@@ -2643,12 +2660,28 @@ async function ocrCustomer(file) {
       cx.filter = 'grayscale(1)'; cx.drawImage(c, left, top, cw, ch, 0, 0, cc.width, cc.height);
       await w.setParameters({ tessedit_pageseg_mode: '7' });
       const name = cleanName((await w.recognize(cc)).data.text);
+      // מתחת לשם (אותה שבלונה בכל הפתקים): רחוב, יישוב, טלפון – כל שורה נחתכת ונקראת לבד
+      const got = [], ll = Math.max(0, a.bbox.x1 - 16 * h), lw = a.bbox.x1 + 0.8 * h - ll;
+      const L = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).filter(l => l.bbox.y0 > top + 1.6 * h && l.bbox.y0 < top + 9 * h)
+        .sort((u, v) => u.bbox.y0 - v.bbox.y0).filter((l, i, A) => !i || l.bbox.y0 - A[i - 1].bbox.y0 > 0.6 * h).slice(0, 4);
+      for (const l of L) {  // כל שורה מתחת לשם נחתכת ונקראת לבד
+        const lh = l.bbox.y1 - l.bbox.y0, pad = 0.3 * lh, lt = l.bbox.y0 - pad, lz = 110 / (lh + 2 * pad);
+        const lc = document.createElement('canvas'); lc.width = lw * lz; lc.height = 110;
+        const lx = lc.getContext('2d'); lx.fillStyle = '#fff'; lx.fillRect(0, 0, lc.width, lc.height);
+        lx.filter = 'grayscale(1)'; lx.drawImage(c, ll, lt, lw, lh + 2 * pad, 0, 0, lc.width, lc.height);
+        let t = (await w.recognize(lc)).data.text.trim(); if (/שם פריט|כמות|מחיר/.test(t)) break;
+        if ((t.match(/\d/g) || []).length >= 5) {  // שורת טלפון – קריאה חוזרת בספרות בלבד
+          await w.setParameters({ tessedit_char_whitelist: '0123456789- ' }); const d = (await w.recognize(lc)).data.text.trim(); await w.setParameters({ tessedit_char_whitelist: '' });
+          if (/0\s?5\d[\s-]?\d{6,7}/.test(d)) t = d; }
+        got.push(t.replace(/[|=%_~]/g, ' '));
+      }
+      const more = parseContact(got.join('\n'));
       await w.setParameters({ tessedit_pageseg_mode: '3' });
-      if (name) return name;
+      if (name) return { name, ...more };
     }
-    return fallback;
+    return { name: fallback };
   } catch (e) { console.warn('ocr', e); }
-  return '';
+  return {};
 }
 async function uploadShipPhoto(file) {
   const blob = await compressImage(file);
@@ -2788,10 +2821,12 @@ async function viewShipNew(view) {
     for (const f of e.target.files) files.push({ f, url: URL.createObjectURL(f) }); e.target.value = ''; paintShots();
     if (first && files.length && !q('scust').value.trim()) {  // קריאת שם הלקוח מהפתק – בטלפון, חינם
       q('socr').textContent = '🔍 קורא את הפתק…';
-      ocrCustomer(files[0].f).then(name => {
-        if (!view.isConnected || q('scust').dataset.typed || q('scust').value.trim()) return;
-        q('socr').textContent = name ? '✨ זוהה מהפתק – לבדוק' : '';
-        if (name) q('scust').value = name;
+      ocrCustomer(files[0].f).then(r => {
+        if (!view.isConnected) return;
+        const set = (id, v) => { const el = q(id); if (v && el && !el.value.trim()) el.value = v; };
+        if (!q('scust').dataset.typed) set('scust', r.name);
+        set('sphone', r.phone); set('saddr', r.address); set('scity', r.city);
+        q('socr').textContent = r.name || r.phone ? '✨ זוהה מהפתק (שם, טלפון, כתובת) – לבדוק' : '';
       });
     }
   };
