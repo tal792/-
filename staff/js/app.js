@@ -2673,7 +2673,7 @@ async function ocrCustomer(file) {
         let t = (await w.recognize(lc)).data.text.trim(); if (/שם פריט|כמות|מחיר/.test(t)) break;
         if ((t.match(/\d/g) || []).length >= 3) {  // שורת טלפון – קריאה חוזרת במודל האנגלי (מדויק בספרות), ספרות בלבד
           ocrDigits ||= Tesseract.createWorker('eng', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int' }).then(async d => { await d.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789- ' }); return d; });
-          const d = (await (await ocrDigits).recognize(lc)).data.text.trim(); if (/0\s?5\d[\s-]?\d{6,7}|0[2-9][\s-]?\d{7}/.test(d)) t = d; }
+          const d = await (await ocrDigits).recognize(lc).then(r => r.data.text.trim(), e => { console.warn('ocr digits', e); ocrDigits = null; return ''; }); if (/0\s?5\d[\s-]?\d{6,7}|0[2-9][\s-]?\d{7}/.test(d)) t = d; }
         got.push(t.replace(/[|=%_~]/g, ' '));
       }
       const more = parseContact(got.join('\n'));
@@ -2820,14 +2820,15 @@ async function viewShipNew(view) {
   q('sfile').onchange = e => {
     const first = !files.length;
     for (const f of e.target.files) files.push({ f, url: URL.createObjectURL(f) }); e.target.value = ''; paintShots();
-    if (first && files.length && !q('scust').value.trim()) {  // קריאת שם הלקוח מהפתק – בטלפון, חינם
+    if (first && files.length && ['scust', 'sphone', 'saddr'].some(id => q(id) && !q(id).value.trim())) {  // קריאת שם הלקוח מהפתק – בטלפון, חינם
       q('socr').textContent = '🔍 קורא את הפתק…';
       ocrCustomer(files[0].f).then(r => {
         if (!view.isConnected) return;
         const set = (id, v) => { const el = q(id); if (v && el && !el.value.trim()) el.value = v; };
         if (!q('scust').dataset.typed) set('scust', r.name);
         set('sphone', r.phone); set('saddr', r.address); set('scity', r.city);
-        q('socr').textContent = r.name || r.phone ? '✨ זוהה מהפתק (שם, טלפון, כתובת) – לבדוק' : '';
+        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב'].filter(Boolean);
+        q('socr').textContent = f.length ? `✨ זוהה מהפתק: ${f.join(', ')} – לבדוק` : 'לא הצלחתי לקרוא את הפתק – לצלם ישר וקרוב';
       });
     }
   };
