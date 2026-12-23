@@ -552,3 +552,12 @@ body:has(.infopage) .top,body:has(.infopage) .nav{display:none}
 .ivbar{position:absolute;top:0;inset-inline:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:linear-gradient(#000a,#0000);color:#fff}
 .ivbar button{width:48px;height:48px;border-radius:50%;border:0;background:#fff2;color:#fff;font-size:1.4rem}
 body.inviewer{overflow:hidden}
+/* שליחים */
+.rmap{height:260px;border-radius:14px;border:1px solid var(--line);margin-top:8px;z-index:0}
+.stopn{flex:none;width:32px;height:32px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700}
+.dcard{align-items:center}
+.jbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}.jbtns .big,.jbtns .danger,.jbtns #jre{grid-column:1/-1}
+.jbtns a.btn{text-align:center;display:grid;place-items:center;min-height:48px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px;text-align:center}.strip b{display:block;font-size:1.4rem}.strip small{color:var(--muted)}
+.pin b{display:inline-block;white-space:nowrap;background:var(--brand);color:#fff;border-radius:999px;padding:2px 8px;font-size:13px;box-shadow:0 1px 4px #0005;transform:translate(-50%,-100%)}
+.pin.st b{background:#15803D}.pin.cour b{background:#1D4ED8}.pin.stale b{background:#6B7280}

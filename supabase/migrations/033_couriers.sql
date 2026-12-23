@@ -1,0 +1,5 @@
+-- פידבק – מודול שליחים (הוחל כ-035_couriers). תפקיד courier, שליח ברירת מחדל לסניף,
+-- delivery_jobs (אחת לכל משלוח, unique shipment_id), delivery_events (append-only, idem),
+-- courier_location (נקודה אחרונה), courier_routes. RPC: delivery_event, delivery_reassign, delivery_patch, courier_ping.
+-- טריגר shipments_to_delivery: "הוכן במחסן" במשלוח פנימי → משימת מסירה + פוש לשליח (או למנהל אם אין שליח פעיל).
+-- חיצוני: courier_id מאופס בשרת ואין משימה. הקוד המלא הוחל ישירות ב-Supabase.
