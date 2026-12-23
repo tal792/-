@@ -3395,11 +3395,11 @@ async function myJobs(open = true) {
   const { data } = await q.order('stop_order', { nullsFirst: false }).order('ready_at'); return data || [];
 }
 const isFuture = j => j.delivery_date && j.delivery_date > todayIL();
-const isLate = j => j.delivery_date && j.delivery_date < todayIL() && !['delivered', 'cancelled'].includes(j.status);
+const jobLate = j => j.delivery_date && j.delivery_date < todayIL() && !['delivered', 'cancelled'].includes(j.status);
 const ddm = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
 const jobCard = (j, n) => { const [ic, lb, cls] = DST[j.status];
   return `<button class="shipcard dcard" data-job="${j.id}">${n ? `<span class="stopn">${n}</span>` : ''}<span class="who"><b>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</b>
-    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.packages ? ` · 📦 ${j.packages} חבילות` : ''}${j.delivery_date ? ` · 📅 ${ddm(j.delivery_date)}` : ''}</span>${isLate(j) ? '<span class="note">⏰ באיחור – היה אמור להימסר ב-' + ddm(j.delivery_date) + '</span>' : ''}${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
+    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.packages ? ` · 📦 ${j.packages} חבילות` : ''}${j.delivery_date ? ` · 📅 ${ddm(j.delivery_date)}` : ''}</span>${jobLate(j) ? '<span class="note">⏰ באיחור – היה אמור להימסר ב-' + ddm(j.delivery_date) + '</span>' : ''}${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
 
 async function viewCourier(view) {
   const ALL = await myJobs(); if (currentRoute() !== 'home') return;
@@ -3430,7 +3430,7 @@ async function viewJob(view) {
   view.innerHTML = `<section class="card shipview"><div class="row"><button class="ghost" id="jback">→ חזרה</button><span class="chip ${cls}">${ic} ${lb}</span></div>
     <h2>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</h2>
     <p style="margin:0">${esc(jobAddr(j)) || '<b class="bad">⚠️ חסרה כתובת – לברר מול החנות</b>'}${j.phone ? ` · <a href="tel:${esc(j.phone)}">${esc(j.phone)}</a>` : ''}</p>
-    <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}${j.delivery_date ? ` · 📅 אספקה ${ddm(j.delivery_date)}${isLate(j) ? ' <b class="bad">⏰ באיחור</b>' : isFuture(j) ? ' (עתידי)' : ''}` : ''}${j.packages ? ` · <b>📦 ${j.packages} חבילות</b>` : ''}</p>
+    <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}${j.delivery_date ? ` · 📅 אספקה ${ddm(j.delivery_date)}${jobLate(j) ? ' <b class="bad">⏰ באיחור</b>' : isFuture(j) ? ' (עתידי)' : ''}` : ''}${j.packages ? ` · <b>📦 ${j.packages} חבילות</b>` : ''}</p>
     ${j.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(j.notes)}</div>` : ''}
     ${j.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(j.routing).replace(/0\d[\d-]{7,10}/g, m => `<a href="tel:${m}">📞 ${m}</a>`).replace(/\n/g, '<br>')}</div>` : ''}
     ${open && (mine || me.role === 'manager') ? `<div class="jbtns">
@@ -3537,7 +3537,7 @@ async function viewDeliv(view) {
   const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'עכשיו' : m < 60 ? `לפני ${m} דק׳` : `לפני ${Math.round(m / 60)} שע׳`; };
   view.innerHTML = `<section class="card"><h2>🛵 מעקב שליחים</h2>
     <div class="strip"><div><b>${cnt(j => j.status === 'ready' && !j.courier_id)}</b><small>ממתינים לשיבוץ</small></div><div><b>${cnt(j => j.status === 'ready')}</b><small>מוכנים</small></div>
-      <div><b>${cnt(j => ['out', 'arrived'].includes(j.status))}</b><small>במסירה</small></div><div><b>${cnt(isLate)}</b><small>באיחור</small></div><div><b>${cnt(dToday)}</b><small>נמסרו היום</small></div><div><b>${A.filter(dToday).reduce((t, j) => t + (j.packages || 0), 0)}</b><small>חבילות נמסרו</small></div><div><b>${cnt(j => j.status === 'failed')}</b><small>חריגים</small></div></div>
+      <div><b>${cnt(j => ['out', 'arrived'].includes(j.status))}</b><small>במסירה</small></div><div><b>${cnt(jobLate)}</b><small>באיחור</small></div><div><b>${cnt(dToday)}</b><small>נמסרו היום</small></div><div><b>${A.filter(dToday).reduce((t, j) => t + (j.packages || 0), 0)}</b><small>חבילות נמסרו</small></div><div><b>${cnt(j => j.status === 'failed')}</b><small>חריגים</small></div></div>
     <div id="dmap" class="rmap"></div><p class="muted" style="margin:0;font-size:.85rem">📍 מיקום שליח = הנקודה האחרונה שהטלפון שלו שלח כשהאפליקציה הייתה פתוחה. מסלול וכתובת לקוח הם נתונים נפרדים.</p></section>
     <section class="card"><h3>שליחים</h3><div class="list">${C.map(([id, p]) => { const l = (loc || []).find(x => x.courier_id === id), mine = A.filter(j => j.courier_id === id);
       const stale = !l || Date.now() - new Date(l.received_at) > 10 * 60000;
@@ -3547,7 +3547,7 @@ async function viewDeliv(view) {
       <div class="grid2"><label for="fdd">📅 תאריך אספקה<input id="fdd" type="date" value="${dfil.dd}"></label><label for="frd">🏭 תאריך הכנה<input id="frd" type="date" value="${dfil.rd}"></label></div>
       <label for="fst">סטטוס<select id="fst"><option value="">הכול</option>${Object.entries(DST).map(([k, v]) => `<option value="${k}" ${dfil.st === k ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}<option value="late" ${dfil.st === 'late' ? 'selected' : ''}>⏰ באיחור</option><option value="future" ${dfil.st === 'future' ? 'selected' : ''}>📅 עתידי</option></select></label>
       <div class="shiplist">${(dfil.dd || dfil.rd || dfil.st ? ALL.filter(j => (!dfil.dd || j.delivery_date === dfil.dd) && (!dfil.rd || todayIL(new Date(j.ready_at)) === dfil.rd)
-        && (!dfil.st || (dfil.st === 'late' ? isLate(j) : dfil.st === 'future' ? isFuture(j) : j.status === dfil.st))) : A).map(j => jobCard(j).replace('</span></button>', `</span><small class="muted">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')}</small></button>`)).join('') || '<p class="muted">אין משלוחים היום</p>'}</div></section>
+        && (!dfil.st || (dfil.st === 'late' ? jobLate(j) : dfil.st === 'future' ? isFuture(j) : j.status === dfil.st))) : A).map(j => jobCard(j).replace('</span></button>', `</span><small class="muted">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')}</small></button>`)).join('') || '<p class="muted">אין משלוחים היום</p>'}</div></section>
     <section class="card"><h3>שליח ברירת מחדל לכל סניף</h3>${br.map(b => `<label for="dc${b.id}">${esc(b.name)}<select id="dc${b.id}" data-br="${b.id}"><option value="">— ללא —</option>${C.map(([id, p]) => `<option value="${id}" ${b.default_courier === id ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></label>`).join('')}</section>`;
   view.querySelectorAll('[data-job]').forEach(b => b.onclick = () => openJob(+b.dataset.job));
   [['fdd', 'dd'], ['frd', 'rd'], ['fst', 'st']].forEach(([id, k]) => view.querySelector('#' + id).onchange = e => { dfil[k] = e.target.value; renderView(); });
