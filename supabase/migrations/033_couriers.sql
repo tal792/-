@@ -7,3 +7,4 @@
 -- RPC shipment_mark_ready(p_id, p_courier, p_packages) – is_warehouse(), נעילת שורה, שליח פעיל חובה בפנימי, 1–999 חבילות,
 -- עדכון אחד (courier_id, packages, status=ready) → shipments_to_delivery מעביר packages למשימה.
 -- טריגר shipments_ready_rule חוסם ready ישיר בלי חבילות/שליח; חיצוני → courier_id=null.
+-- 038 (הוחל): set_ocr_key(p_key) – מנהל בלבד, שומר app_secrets.gemini; has_ocr_key(). פונקציה ocr-receipt קוראת פתק במודל Gemini.

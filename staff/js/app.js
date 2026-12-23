@@ -294,6 +294,7 @@ async function viewEmployees(view) {
     <div class="list" id="list"><div class="skel"></div><div class="skel short"></div></div></section>`;
   document.getElementById('add').onclick = () => employeeDialog(null, () => viewEmployees(view));
   branchesCard(view);
+  ocrKeyCard(view);
   const { data, error } = await sb.from('profiles').select('*').eq('hidden', false).order('active', { ascending: false }).order('full_name');
   const list = document.getElementById('list');
   if (error) return (list.innerHTML = `<p class="err">לא הצלחנו לטעון את העובדים</p>`);
@@ -2637,7 +2638,22 @@ let ocrWorker = null;
 // השם תמיד מודפס בשורה שמתחת ל"לכבוד:" – מוצאים את המילה, חותכים את השורה שמתחתיה ומגדילים, וקוראים רק אותה
 const cleanName = t => { const w = (t.match(/[\u05d0-\u05ea]+["'׳״]?[\u05d0-\u05ea]*/g) || []).filter((x, i, A) => x.length >= 2 && x !== A[i - 1] && !OCR_STOP.has(x)); return w.slice(0, 3).join(' '); };
 let ocrDigits = null;
+// קריאה חכמה בשרת (מודל ראייה) – אם הוגדר מפתח; אחרת/בכישלון → Tesseract בטלפון
+async function ocrSmart(file) {
+  try {
+    const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const image = c.toDataURL('image/jpeg', 0.85).split(',')[1];
+    const { data, error } = await sb.functions.invoke('ocr-receipt', { body: { image } });
+    if (error || !data || data.error) return null;
+    return { name: data.name, phone: data.phone, address: data.street, city: data.city, smart: true };
+  } catch { return null; }
+}
 async function ocrCustomer(file) {
+  const sm = await ocrSmart(file); if (sm && (sm.name || sm.phone)) return sm;
+  return ocrLocal(file);
+}
+async function ocrLocal(file) {
   try {
     if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
     ocrWorker ||= Tesseract.createWorker('heb', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/heb/4.0.0_best_int' });
@@ -3515,4 +3531,16 @@ async function readyDialog(x) {
     if (error) { q('rdok').disabled = false; return e(error.message); }
     d.close(); toast(x.external ? 'הוכן במחסן ✅' : `הוכן ✅ הועבר ל${N[c]?.full_name || 'שליח'}`); renderView();
   };
+}
+
+async function ocrKeyCard(view) {
+  const { data: has } = await sb.rpc('has_ocr_key'); if (!view.isConnected) return;
+  const sec = document.createElement('section'); sec.className = 'card';
+  sec.innerHTML = `<h3>🔍 קריאת פתקים חכמה</h3><p class="muted" style="margin:0">${has ? '✓ פעיל – הפתקים נקראים במודל ראייה של Google (מכסה חינמית).' : 'לא פעיל – הפתקים נקראים בקורא הבסיסי בטלפון.'}</p>
+    <label for="okey">מפתח Gemini API (מ-aistudio.google.com)<input id="okey" type="password" autocomplete="off" placeholder="${has ? 'שמור – להחלפה הדביקו מפתח חדש' : 'AIza…'}"></label>
+    <div class="row"><button class="btn" id="okeys">שמירה</button>${has ? '<button class="ghost danger" id="okeyd">הסרה</button>' : ''}</div>`;
+  view.append(sec);
+  const save = async v => { const { error } = await sb.rpc('set_ocr_key', { p_key: v }); toast(error ? error.message : 'נשמר ✓'); if (!error) renderView(); };
+  sec.querySelector('#okeys').onclick = () => { const v = sec.querySelector('#okey').value.trim(); if (v) save(v); };
+  const d = sec.querySelector('#okeyd'); if (d) d.onclick = () => save('');
 }
