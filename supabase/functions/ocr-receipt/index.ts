@@ -10,9 +10,10 @@ const PROMPT = `זו תמונה של חשבונית/פתק מחנות "פידב�
 החזר רק את פרטי הלקוח המודפסים בבלוק הזה (לא של החנות בראש הפתק, לא "מספר לקוח", לא כתב יד).
 אם כתוב "לא נבחר רחוב" או "אין רחוב" – street ריק. אם יש שני טלפונים – הראשון, בפורמט 05X-XXXXXXX.
 delivery_date: התאריך המודפס מתחת לכותרת "נתונים למשלוח:" (בפורמט DD/MM/YY בפתק) – החזר כ-YYYY-MM-DD; אם אין – ריק.
+cash_due: תסתכל על הסכום ליד "סה״כ כולל מע״מ". אם עליו קו, X או קשקוש בעט (מחוק) – "0" (כבר שולם). אם הוא לא מחוק (נקי, או מוקף בעיגול, או שכתוב לידו בכתב יד "מזומן") – הסכום לגבייה במספר בלבד, למשל "149".
 routing: הטקסט המודפס מתחת לכותרת "ניתוב:" בתחתית הפתק (הוראות הגעה), אם יש; אחרת ריק.
 אם אינך בטוח בשדה – השאר אותו ריק, אל תנחש.`;
-const FIELDS = ["name", "street", "city", "phone", "routing", "delivery_date"] as const;
+const FIELDS = ["name", "street", "city", "phone", "routing", "delivery_date", "cash_due"] as const;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -31,7 +32,7 @@ Deno.serve(async (req) => {
   if (!image || image.length > 4_000_000) return json({ error: "bad_image" }, 400);
   const clean = (v: unknown) => String(v ?? "").trim().slice(0, 400);
   const shape = (o: Record<string, unknown>, extra = {}) => json({ name: clean(o.name).slice(0, 80), street: /נבחר|אין רחוב/.test(String(o.street)) ? "" : clean(o.street).slice(0, 80),
-    city: clean(o.city).slice(0, 80), phone: clean(o.phone).replace(/[^\d-]/g, ""), routing: clean(o.routing), delivery_date: /^\d{4}-\d{2}-\d{2}$/.test(clean(o.delivery_date)) ? clean(o.delivery_date) : "", ...extra });
+    city: clean(o.city).slice(0, 80), phone: clean(o.phone).replace(/[^\d-]/g, ""), routing: clean(o.routing), cash_due: Math.max(0, parseFloat(clean(o.cash_due).replace(/[^\d.]/g, "")) || 0), delivery_date: /^\d{4}-\d{2}-\d{2}$/.test(clean(o.delivery_date)) ? clean(o.delivery_date) : "", ...extra });
 
   if (S("anthropic")) {
     try {

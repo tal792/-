@@ -562,3 +562,5 @@ body.inviewer{overflow:hidden}
 .pin b{display:inline-block;white-space:nowrap;background:var(--brand);color:#fff;border-radius:999px;padding:2px 8px;font-size:13px;box-shadow:0 1px 4px #0005;transform:translate(-50%,-100%)}
 .pin.st b{background:#15803D}.pin.cour b{background:#1D4ED8}.pin.stale b{background:#6B7280}
 .routenote{background:#E0F2FE;border-inline-start-color:#0369A1}
+.cashbadge{display:inline-block;background:#DCFCE7;color:#14532D;border:1px solid #16A34A;border-radius:8px;padding:2px 8px;font-weight:700;font-size:.9rem;width:fit-content}
+.cashnote{background:#DCFCE7;border-color:#16A34A;color:#14532D}

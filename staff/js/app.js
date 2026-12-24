@@ -2683,7 +2683,7 @@ async function ocrSmart(file) {
     const image = c.toDataURL('image/jpeg', 0.85).split(',')[1];
     const { data, error } = await sb.functions.invoke('ocr-receipt', { body: { image } });
     if (error || !data || data.error) return null;
-    return { name: data.name, phone: data.phone, address: data.street, city: data.city, routing: data.routing, delivery_date: data.delivery_date, smart: true };
+    return { name: data.name, phone: data.phone, address: data.street, city: data.city, routing: data.routing, delivery_date: data.delivery_date, cash_due: +data.cash_due || 0, smart: true };
   } catch { return null; }
 }
 async function ocrCustomer(file) {
@@ -2853,7 +2853,7 @@ async function viewShip(view) {
       return `<button class="shipcard ${x.status}${x.external ? ' ext' : ''}" data-ship="${x.id}">
         ${urls[x.photos[0]] ? `<img src="${esc(urls[x.photos[0]])}" alt="">` : '<span class="noimg">📄</span>'}
         <span class="who"><b>${x.customer_name ? esc(x.customer_name) : '#' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}${x.correction_of ? ' · 🔁 תיקון' : ''}</b>
-          ${x.external ? '<span class="extbadge">🚚 משלוח חיצוני</span>' : ''}
+          ${x.external ? '<span class="extbadge">🚚 משלוח חיצוני</span>' : ''}${cashTag(x)}
           ${x.city || x.address || x.phone ? `<span>${[x.address, x.city].filter(Boolean).map(esc).join(', ') ? '📍 ' + [x.address, x.city].filter(Boolean).map(esc).join(', ') : ''}${x.phone ? ' · 📞 <span dir="ltr">' + esc(x.phone) + '</span>' : ''}</span>` : ''}
           <span>${esc(nameOf(map, x.created_by))} · ${x.status === 'ready' ? 'הוכן ' + fmtTime(x.done_at) + ' ע״י ' + esc(nameOf(map, x.done_by)) : 'לפני ' + agoShort(x.created_at)}</span>
           <span>${x.invoice_no ? '🧾 ' + esc(x.invoice_no) + ' · ' : ''}${x.photos.length} 📷${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}${x.status === 'preparing' ? ' · 👤 ' + esc(nameOf(map, x.claimed_by)) : ''}</span>
@@ -2880,6 +2880,7 @@ async function viewShipNew(view) {
     <input id="sfile" type="file" accept="image/*" multiple hidden>
     <label for="sbr">סניף<select id="sbr">${br.map(b => `<option value="${b.id}" ${b.id === defBranch ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
     <label for="scust">שם לקוח <small class="muted" id="socr"></small><input id="scust" autocomplete="off" value="${esc(corr?.customer_name || '')}" placeholder="נקרא אוטומטית מהפתק"></label>
+    <label for="scash">💵 לגבות במזומן ₪ <small class="muted">(ריק = שולם)</small><input id="scash" type="number" inputmode="decimal" min="0" step="0.01" placeholder="שולם"></label>
     <label for="sdate">📅 יום אספקה<input id="sdate" type="date" value="${corr?.delivery_date || nextWorkDay()}"></label>
     <details class="fold"><summary><b>פרטים נוספים (לא חובה)</b></summary>
       <div class="grid2"><label for="sinv">מספר חשבונית<input id="sinv" inputmode="numeric" value="${esc(corr?.invoice_no || '')}"></label>
@@ -2916,8 +2917,9 @@ async function viewShipNew(view) {
         const set = (id, v) => { const el = q(id); if (v && el && !el.value.trim()) el.value = v; };
         if (!q('scust').dataset.typed) set('scust', r.name);
         set('sphone', r.phone); set('saddr', r.address); set('scity', r.city); set('sroute', r.routing);
+        if (r.cash_due > 0 && q('scash') && !q('scash').value) q('scash').value = r.cash_due;
         if (r.delivery_date && r.delivery_date >= todayIL() && q("sdate")) q("sdate").value = r.delivery_date;  // תאריך מ"נתונים למשלוח" גובר על ברירת המחדל
-        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב', r.routing && 'ניתוב', r.delivery_date && 'תאריך'].filter(Boolean);
+        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב', r.routing && 'ניתוב', r.delivery_date && 'תאריך', r.cash_due > 0 && 'מזומן'].filter(Boolean);
         q('socr').textContent = f.length ? `✨ זוהה מהפתק: ${f.join(', ')} – לבדוק` : 'לא הצלחתי לקרוא את הפתק – לצלם ישר וקרוב';
       });
     }
@@ -2943,7 +2945,7 @@ async function viewShipNew(view) {
     try {
       const photos = [];
       for (const x of files) photos.push(await uploadShipPhoto(x.f));
-      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, external: q('sext').checked, phone: q('sphone')?.value.trim() || null, city: q('scity')?.value.trim() || null, address: q('saddr')?.value.trim() || null, routing: q('sroute').value.trim() || null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
+      const row = { branch_id: +q('sbr').value || null, created_by: me.id, photos, customer_name: q('scust').value.trim() || null, external: q('sext').checked, phone: q('sphone')?.value.trim() || null, city: q('scity')?.value.trim() || null, address: q('saddr')?.value.trim() || null, routing: q('sroute').value.trim() || null, cash_due: +q('scash').value > 0 ? +q('scash').value : null, invoice_no: inv || null, delivery_date: q('sdate').value || null,
         notes: q('snotes').value.trim() || null, correction_of: corr?.id || null, correction_reason: corr ? q('sreason').value.trim() : null,
         sent_from: await (async () => { try { return (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint || null; } catch { return null; } })() };
       const { data: sh, error } = await sb.from('shipments').insert(row).select('id').single();
@@ -3444,9 +3446,10 @@ async function myJobs(open = true) {
 const isFuture = j => j.delivery_date && j.delivery_date > todayIL();
 const jobLate = j => j.delivery_date && j.delivery_date < todayIL() && !['delivered', 'cancelled'].includes(j.status);
 const ddm = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+const cashTag = j => +j.cash_due > 0 ? `<span class="cashbadge">💵 לגבות ₪${+j.cash_due}</span>` : '';
 const jobCard = (j, n) => { const [ic, lb, cls] = DST[j.status];
   return `<button class="shipcard dcard" data-job="${j.id}">${n ? `<span class="stopn">${n}</span>` : ''}<span class="who"><b>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</b>
-    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.packages ? ` · 📦 ${j.packages} חבילות` : ''}${j.delivery_date ? ` · 📅 ${ddm(j.delivery_date)}` : ''}</span>${jobLate(j) ? '<span class="note">⏰ באיחור – היה אמור להימסר ב-' + ddm(j.delivery_date) + '</span>' : ''}${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
+    <span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.packages ? ` · 📦 ${j.packages} חבילות` : ''}${j.delivery_date ? ` · 📅 ${ddm(j.delivery_date)}` : ''}</span>${cashTag(j)}${jobLate(j) ? '<span class="note">⏰ באיחור – היה אמור להימסר ב-' + ddm(j.delivery_date) + '</span>' : ''}${j.notes ? `<span class="note">⚠️ ${esc(j.notes)}</span>` : ''}</span><span class="chip ${cls}">${ic} ${lb}</span></button>`; };
 
 async function viewCourier(view) {
   const ALL = await myJobs(); if (currentRoute() !== 'home') return;
@@ -3478,6 +3481,7 @@ async function viewJob(view) {
     <h2>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</h2>
     <p style="margin:0">${esc(jobAddr(j)) || '<b class="bad">⚠️ חסרה כתובת – לברר מול החנות</b>'}${j.phone ? ` · <a href="tel:${esc(j.phone)}">${esc(j.phone)}</a>` : ''}</p>
     <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}${j.delivery_date ? ` · 📅 אספקה ${ddm(j.delivery_date)}${jobLate(j) ? ' <b class="bad">⏰ באיחור</b>' : isFuture(j) ? ' (עתידי)' : ''}` : ''}${j.packages ? ` · <b>📦 ${j.packages} חבילות</b>` : ''}</p>
+    ${+j.cash_due > 0 ? `<div class="shipnote cashnote"><b>💵 גבייה במזומן: ₪${+j.cash_due}</b>${j.status === 'delivered' ? 'נגבה ₪' + (+j.cash_collected || 0) : 'לגבות מהלקוח לפני המסירה'}</div>` : ''}
     ${j.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(j.notes)}</div>` : ''}
     ${j.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(j.routing).replace(/0\d[\d-]{7,10}/g, m => `<a href="tel:${m}">📞 ${m}</a>`).replace(/\n/g, '<br>')}</div>` : ''}
     ${open && (mine || me.role === 'manager') ? `<div class="jbtns">
@@ -3506,18 +3510,21 @@ function jobEvent(j, type) {
   const fin = type === 'delivered' || type === 'failed';
   const d = openDialog(`<form class="card" method="dialog"><h2>${{ out: '🛵 יוצא/ת לדרך?', arrived: '📍 הגעת ללקוח?', delivered: '✅ אישור מסירה', failed: '❌ לא נמסר', retry: '🔁 ניסיון נוסף?' }[type]}</h2>
     <p class="muted" style="margin:0">${esc(j.customer_name || '#' + j.shipment_id)} · ${esc(jobAddr(j))}</p>
+    ${type === 'delivered' && +j.cash_due > 0 ? `<div class="shipnote cashnote"><b>💵 לגבות ₪${+j.cash_due} במזומן</b><label for="jc">סכום שנגבה בפועל<input id="jc" type="number" inputmode="decimal" min="0" step="0.01" value="${+j.cash_due}"></label></div>` : ''}
     ${type === 'failed' ? `<label for="jr">סיבה (חובה)<select id="jr" required><option value="">— לבחור —</option>${FAIL_REASONS.map(r => `<option>${r}</option>`).join('')}</select></label>` : ''}
     ${fin ? '<label for="jn">הערה (לא חובה)<textarea id="jn" rows="2"></textarea></label><label for="jp">📷 תמונת הוכחה (לא חובה, בלי אנשים ובלי כרטיס אשראי)<input id="jp" type="file" accept="image/*" capture="environment"></label>' : ''}
     <p class="err" id="je"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="jok">אישור</button></div></form>`);
   d.querySelector('#jok').onclick = async e => { e.preventDefault();
     const q = id => d.querySelector('#' + id), btn = q('jok');
     if (type === 'failed' && !q('jr').value) return (q('je').textContent = 'צריך לבחור סיבה');
+    const cash = q('jc') ? parseFloat(q('jc').value) : null;
+    if (q('jc') && !(cash >= 0)) return (q('je').textContent = 'צריך לרשום כמה נגבה (0 אם לא שולם)');
     btn.disabled = true; btn.textContent = 'שומר…';
     try {
       const g = await gpsNow(); let proof = null;
       if (fin && q('jp').files[0]) proof = await uploadShipPhoto(q('jp').files[0]);
       const { error } = await sb.rpc('delivery_event', { p_job: j.id, p_type: type, p_reason: q('jr')?.value || null, p_note: q('jn')?.value.trim() || null,
-        p_lat: g?.lat ?? null, p_lng: g?.lng ?? null, p_acc: g?.acc ?? null, p_gps_at: g?.at ?? null, p_proof: proof, p_idem: idem, p_client_at: new Date().toISOString() });
+        p_lat: g?.lat ?? null, p_lng: g?.lng ?? null, p_acc: g?.acc ?? null, p_gps_at: g?.at ?? null, p_proof: proof, p_idem: idem, p_client_at: new Date().toISOString(), p_cash: cash });
       if (error) throw error;
       d.close(); toast(type === 'delivered' ? 'נמסר ✅ ממשיכים לעצירה הבאה' : 'נשמר' + (g ? '' : ' (ללא מיקום GPS)'));
       fin && me.role === 'courier' ? goTo('home') : renderView();
