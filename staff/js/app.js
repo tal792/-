@@ -2683,7 +2683,7 @@ async function ocrSmart(file) {
     const image = c.toDataURL('image/jpeg', 0.85).split(',')[1];
     const { data, error } = await sb.functions.invoke('ocr-receipt', { body: { image } });
     if (error || !data || data.error) return null;
-    return { name: data.name, phone: data.phone, address: data.street, city: data.city, routing: data.routing, smart: true };
+    return { name: data.name, phone: data.phone, address: data.street, city: data.city, routing: data.routing, delivery_date: data.delivery_date, smart: true };
   } catch { return null; }
 }
 async function ocrCustomer(file) {
@@ -2916,7 +2916,8 @@ async function viewShipNew(view) {
         const set = (id, v) => { const el = q(id); if (v && el && !el.value.trim()) el.value = v; };
         if (!q('scust').dataset.typed) set('scust', r.name);
         set('sphone', r.phone); set('saddr', r.address); set('scity', r.city); set('sroute', r.routing);
-        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב', r.routing && 'ניתוב'].filter(Boolean);
+        if (r.delivery_date && r.delivery_date >= todayIL() && q("sdate")) q("sdate").value = r.delivery_date;  // תאריך מ"נתונים למשלוח" גובר על ברירת המחדל
+        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב', r.routing && 'ניתוב', r.delivery_date && 'תאריך'].filter(Boolean);
         q('socr').textContent = f.length ? `✨ זוהה מהפתק: ${f.join(', ')} – לבדוק` : 'לא הצלחתי לקרוא את הפתק – לצלם ישר וקרוב';
       });
     }
