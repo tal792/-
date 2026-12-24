@@ -2639,6 +2639,36 @@ function parseContact(t) {
   return out;
 }
 let ocrWorker = null;
+// תיקון יישוב ורחוב לפי רשימות הלמ"ס הרשמיות (data/places.json, נטען רק בקריאת פתק, בלי שרת)
+let placesP = null;
+const loadPlaces = () => placesP ||= fetch('data/places.json').then(r => r.json()).catch(() => { placesP = null; return {}; });
+const hNorm = t => (t || '').replace(/[ךםןףץ]/g, x => 'כמנפצ'['ךםןףץ'.indexOf(x)]).replace(/[^א-ת]/g, '');
+function lev(a, b) { let p = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const q = [i];
+  for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; } return p[b.length]; }
+function simH(t, o) { const x = hNorm(t), y = hNorm(o); if (y.length < 2 || !x) return 0;
+  let s = 1 - lev(x, y) / Math.max(x.length, y.length);
+  if (y.length >= 4 && x.length > y.length + 1 && x.length <= y.length + 3) s = Math.max(s, 0.97 * (1 - lev(x.slice(0, y.length), y) / y.length), 0.97 * (1 - lev(x.slice(-y.length), y) / y.length));
+  return s; }
+function bestH(t, list, min, near) { let b = null, bs = min; for (const o of list) { const v = simH(t, o) + (near?.has(o) ? 0.04 : 0); if (v > bs) { bs = v; b = o; } } return [b, bs]; }
+async function fixPlace(lines, more) {
+  const P = await loadPlaces(), C = Object.keys(P).filter(k => k[0] !== '_'), near = new Set(P._near || []); if (!C.length) return more;
+  const L = lines.map(l => l.trim()).filter(Boolean), cityOf = (l, m) => bestH(l.replace(/[\d\/.,+-]+/g, ' ').replace(/^\s*(קיבוץ|מושב|קבוצת)\s+/, ''), C, m, near);
+  // שבלונה: רחוב, יישוב, טלפון – היישוב הוא השורה שלפני הטלפון
+  let ci = -1, city = null, pi = L.findIndex(l => (l.match(/\d/g) || []).length >= 7);
+  if (pi > 0) { const [b] = cityOf(L[pi - 1], 0.62); if (b) { city = b; ci = pi - 1; } }
+  if (!city) { const K = L.map((l, i) => { if (/\d{2}/.test(l) || /^לא\s|נבחר|רחוב/.test(l) || i >= (pi < 0 ? 99 : pi)) return null; const [b, v] = cityOf(l, 0.74); return b && { b, v, i }; }).filter(Boolean);
+    const pick = K.pop(); if (pick) { city = pick.b; ci = pick.i; } }
+  if (!city) { const o = { ...more }; if (!o.city || !C.includes(o.city)) delete o.city; return o; }
+  const out = { ...more, city }, sl = ci > 0 ? L[ci - 1] : '';
+  if (ci > 0 && /\d{7}/.test(sl.replace(/\D/g, ''))) return out;
+  if (!sl || /נבחר|אין\s*רחוב|רחוב$/.test(sl)) { delete out.address; return out; }
+  const num = (sl.match(/\d{1,4}(\s*\/\s*[\dא-ת]{1,3})?/) || [''])[0].replace(/\s+/g, ''), txt = sl.replace(/[\d\/]+/g, ' ').replace(/[^א-ת"' ]/g, ' ').trim();
+  const [st] = bestH(txt, P[city] || [], 0.55);
+  const name = st || txt.split(/\s+/).filter(w => w.length > 1).join(' ');
+  if (!st && hNorm(name).length < 3) { delete out.address; return out; }
+  out.address = [name, num].filter(Boolean).join(' ') || more.address;
+  return out;
+}
 // השם תמיד מודפס בשורה שמתחת ל"לכבוד:" – מוצאים את המילה, חותכים את השורה שמתחתיה ומגדילים, וקוראים רק אותה
 const cleanName = t => { const w = (t.match(/[\u05d0-\u05ea]+["'׳״]?[\u05d0-\u05ea]*/g) || []).filter((x, i, A) => x.length >= 2 && x !== A[i - 1] && !OCR_STOP.has(x)); return w.slice(0, 3).join(' '); };
 let ocrDigits = null;
@@ -2696,7 +2726,16 @@ async function ocrLocal(file) {
           const d = await (await ocrDigits).recognize(lc).then(r => r.data.text.trim(), e => { console.warn('ocr digits', e); ocrDigits = null; return ''; }); if (/0\s?5\d[\s-]?\d{6,7}|0[2-9][\s-]?\d{7}/.test(d)) t = d; }
         got.push(t.replace(/[|=%_~]/g, ' '));
       }
-      const more = parseContact(got.join('\n'));
+      let more = parseContact(got.join('\n'));
+      if (!more.phone) try {  // טלפון לא נמצא בשורות – קריאת כל הגוש שמתחת לשם בספרות בלבד
+        const bh = 7.5 * h, bz = Math.min(3, 1400 / lw), bc = document.createElement('canvas'); bc.width = lw * bz; bc.height = bh * bz;
+        const bx = bc.getContext('2d'); bx.fillStyle = '#fff'; bx.fillRect(0, 0, bc.width, bc.height); bx.filter = 'grayscale(1)';
+        bx.drawImage(c, ll, top + 1.4 * h, lw, bh, 0, 0, bc.width, bc.height);
+        const dw = await (ocrDigits ||= Tesseract.createWorker('eng', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int' }).then(async d => { await d.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789- ' }); return d; }));
+        await dw.setParameters({ tessedit_pageseg_mode: '6' }); const ph = parseContact((await dw.recognize(bc)).data.text).phone; await dw.setParameters({ tessedit_pageseg_mode: '7' });
+        if (ph) more.phone = ph;
+      } catch { ocrDigits = null; }
+      more = await fixPlace(got, more);
       await w.setParameters({ tessedit_pageseg_mode: '3' });
       // ניתוב (כמה יעדים) – אם מופיע בפתק: כל שורה מתחת ל"ניתוב" נקראת לבד, טלפונים במודל הספרות
       let rw = words.find(o => /ניתו|יתוב/.test(o.text)), skip = 0, routing = '';
