@@ -2680,7 +2680,7 @@ async function ocrSmart(file) {
     const image = c.toDataURL('image/jpeg', 0.85).split(',')[1];
     const { data, error } = await sb.functions.invoke('ocr-receipt', { body: { image } });
     if (error || !data || data.error) return null;
-    return { name: data.name, phone: data.phone, address: data.street, city: data.city, smart: true };
+    return { name: data.name, phone: data.phone, address: data.street, city: data.city, routing: data.routing, smart: true };
   } catch { return null; }
 }
 async function ocrCustomer(file) {
