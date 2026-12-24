@@ -3616,13 +3616,13 @@ async function readyDialog(x) {
   const def = br.find(b => b.id === x.branch_id)?.default_courier;
   const d = openDialog(`<form class="card" method="dialog"><h2>✅ הוכן במחסן</h2><p class="muted" style="margin:0">${esc(x.customer_name || 'משלוח #' + x.id)}</p>
     ${x.external ? '<p class="extbadge big">🚚 משלוח חיצוני – בלי שליח פנימי</p>' : `<label for="rdc">🛵 שליח (חובה)<select id="rdc" required><option value="">— לבחור שליח —</option>${C.map(([id, p]) => `<option value="${id}" ${id === def ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></label>`}
-    <label for="rdp">📦 מספר חבילות שהוכנו בפועל (חובה)<input id="rdp" type="number" inputmode="numeric" min="1" max="999" required></label>
+    ${x.external ? '' : '<label for="rdp">📦 מספר חבילות שהוכנו בפועל (חובה)<input id="rdp" type="number" inputmode="numeric" min="1" max="999" required></label>'}
     <p class="err" id="rde"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="rdok">${x.external ? 'אישור הכנה' : 'אישור הכנה והעברה לשליח'}</button></div></form>`);
   const q = id => d.querySelector('#' + id), e = m => (q('rde').textContent = m);
   q('rdok').onclick = async ev => { ev.preventDefault();
-    const n = +q('rdp').value, c = q('rdc')?.value || null;
+    const n = x.external ? null : +q('rdp').value, c = q('rdc')?.value || null;
     if (!x.external && !c) return e('צריך לבחור שליח');
-    if (!Number.isInteger(n) || n < 1 || n > 999) return e('צריך מספר חבילות תקין (1–999)');
+    if (!x.external && (!Number.isInteger(n) || n < 1 || n > 999)) return e('צריך מספר חבילות תקין (1–999)');
     q('rdok').disabled = true;
     const { error } = await sb.rpc('shipment_mark_ready', { p_id: x.id, p_courier: c, p_packages: n });
     if (error) { q('rdok').disabled = false; return e(error.message); }
