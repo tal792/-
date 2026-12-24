@@ -2604,6 +2604,9 @@ async function viewPick(view) {
 }
 
 // ================= משלוחים: חנות ← מחסן =================
+// יום האספקה ברירת מחדל: מחר; שישי/שבת → ראשון (משלוח מחמישי יוצא בראשון)
+function nextWorkDay() { const d = new Date(Date.now() + 864e5); while (d.getDay() === 5 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 const SHIP = { pending: ['🔴', 'ממתין להכנה', 'bad'], preparing: ['🟠', 'בהכנה', 'warn'], ready: ['🟢', 'הוכן במחסן', 'ok'] };
 let shipTab = 'pending', shipId = null;
 const agoShort = ts => { const m = Math.round((Date.now() - new Date(ts)) / 60000);
@@ -2877,9 +2880,10 @@ async function viewShipNew(view) {
     <input id="sfile" type="file" accept="image/*" multiple hidden>
     <label for="sbr">סניף<select id="sbr">${br.map(b => `<option value="${b.id}" ${b.id === defBranch ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
     <label for="scust">שם לקוח <small class="muted" id="socr"></small><input id="scust" autocomplete="off" value="${esc(corr?.customer_name || '')}" placeholder="נקרא אוטומטית מהפתק"></label>
+    <label for="sdate">📅 יום אספקה<input id="sdate" type="date" value="${corr?.delivery_date || nextWorkDay()}"></label>
     <details class="fold"><summary><b>פרטים נוספים (לא חובה)</b></summary>
       <div class="grid2"><label for="sinv">מספר חשבונית<input id="sinv" inputmode="numeric" value="${esc(corr?.invoice_no || '')}"></label>
-        <label for="sdate">תאריך אספקה<input id="sdate" type="date"></label></div>
+        </div>
       <label for="snotes">הנחיות למחסן<textarea id="snotes" rows="2" placeholder="למשל: ללקוח קבוע, להכין עד 14:00"></textarea></label>
       <div id="stasks" class="list"></div>
       <div class="row"><input id="stask" placeholder="הערה לביצוע, למשל: להוסיף חטיף מתנה" style="flex:1"><button type="button" class="ghost" id="staskadd">+ הוספה</button></div>
