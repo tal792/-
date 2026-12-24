@@ -15,7 +15,7 @@
   כתובת: https://tal792.github.io/-/staff/
 - `malina/` – קובץ בנוי של אפליקציה נפרדת (המקור בריפו פרטי). לא עורכים ידנית ולא מוחקים.
 - `supabase/migrations/` – תיעוד ה-SQL (כבר הוחל על הפרויקט). `supabase/functions/` – Edge Functions:
-  `admin-users` (יצירת/עריכת עובדים), `backup` (גיבוי שבועי, שבת 02:17 UTC, לדלי `backups`, 8 אחרונים; מנהל מוריד/מגבה מסך דוחות), `shift-reminders` (תזכורות משמרת כל 5 דק' + מצב `notify` להתראות מיידיות + `test_user`), `sync-products` (קטלוג מאתר WooCommerce), `ocr-receipt` (קריאת פתק במודל ראייה).
+  `admin-users` (יצירת/עריכת עובדים), `backup` (גיבוי שבועי, שבת 02:17 UTC, לדלי `backups`, 8 אחרונים; מנהל מוריד/מגבה מסך דוחות), `shift-reminders` (תזכורות משמרת כל 5 דק' + מצב `notify` להתראות מיידיות + `test_user`), `sync-products` (קטלוג מאתר WooCommerce), `ocr-receipt` (קריאת פתק: Claude Haiku 5.5 אם יש `app_secrets.anthropic`, אחרת Gemini; מפתח במסך עובדים).
   כולן עם Verify JWT כבוי – האימות בקוד (JWT של מנהל או כותרת `x-cron-secret`).
 - Supabase project id: `bwayjtxstzsslzsiptzv` (פרנקפורט, חינמי). סודות בטבלה `app_secrets` (invite, vapid_public/private, cron).
 

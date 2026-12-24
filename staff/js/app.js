@@ -3616,10 +3616,10 @@ async function readyDialog(x) {
 }
 
 async function ocrKeyCard(view) {
-  const { data: has } = await sb.rpc('has_ocr_key'); if (!view.isConnected) return;
+  const { data: has } = await sb.rpc('ocr_key_kind'); if (!view.isConnected) return;
   const sec = document.createElement('section'); sec.className = 'card';
-  sec.innerHTML = `<h3>🔍 קריאת פתקים חכמה</h3><p class="muted" style="margin:0">${has ? '✓ פעיל – הפתקים נקראים במודל ראייה של Google (מכסה חינמית).' : 'לא פעיל – הפתקים נקראים בקורא הבסיסי בטלפון.'}</p>
-    <label for="okey">מפתח Gemini API (מ-aistudio.google.com)<input id="okey" type="password" autocomplete="off" placeholder="${has ? 'שמור – להחלפה הדביקו מפתח חדש' : 'AIza…'}"></label>
+  sec.innerHTML = `<h3>🔍 קריאת פתקים חכמה</h3><p class="muted" style="margin:0">${has === 'claude' ? '✓ פעיל – הפתקים נקראים ב-Claude (Anthropic, בתשלום לפי שימוש).' : has ? '✓ פעיל – הפתקים נקראים במודל של Google.' : 'לא פעיל – הפתקים נקראים בקורא הבסיסי בטלפון.'}</p>
+    <label for="okey">מפתח API – Claude (console.anthropic.com, מתחיל ב-sk-ant-) או Gemini<input id="okey" type="password" autocomplete="off" placeholder="${has ? 'שמור – להחלפה הדביקו מפתח חדש' : 'sk-ant-…'}"></label>
     <div class="row"><button class="btn" id="okeys">שמירה</button>${has ? '<button class="ghost danger" id="okeyd">הסרה</button>' : ''}</div>`;
   view.append(sec);
   const save = async v => { const { error } = await sb.rpc('set_ocr_key', { p_key: v }); toast(error ? error.message : 'נשמר ✓'); if (!error) renderView(); };
