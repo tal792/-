@@ -2851,6 +2851,7 @@ async function viewShip(view) {
         ${urls[x.photos[0]] ? `<img src="${esc(urls[x.photos[0]])}" alt="">` : '<span class="noimg">📄</span>'}
         <span class="who"><b>${x.customer_name ? esc(x.customer_name) : '#' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}${x.correction_of ? ' · 🔁 תיקון' : ''}</b>
           ${x.external ? '<span class="extbadge">🚚 משלוח חיצוני</span>' : ''}
+          ${x.city || x.address || x.phone ? `<span>${[x.address, x.city].filter(Boolean).map(esc).join(', ') ? '📍 ' + [x.address, x.city].filter(Boolean).map(esc).join(', ') : ''}${x.phone ? ' · 📞 <span dir="ltr">' + esc(x.phone) + '</span>' : ''}</span>` : ''}
           <span>${esc(nameOf(map, x.created_by))} · ${x.status === 'ready' ? 'הוכן ' + fmtTime(x.done_at) + ' ע״י ' + esc(nameOf(map, x.done_by)) : 'לפני ' + agoShort(x.created_at)}</span>
           <span>${x.invoice_no ? '🧾 ' + esc(x.invoice_no) + ' · ' : ''}${x.photos.length} 📷${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}${x.status === 'preparing' ? ' · 👤 ' + esc(nameOf(map, x.claimed_by)) : ''}</span>
           ${x.notes ? `<span class="note">⚠️ הערה: ${esc(x.notes)}</span>` : ''}</span>
@@ -2971,6 +2972,8 @@ async function viewShipView(view) {
     <p class="muted" style="margin:0">נשלח ע״י <b>${esc(nameOf(map, x.created_by))}</b> · ${fmtTime(x.created_at)}${x.invoice_no ? ' · 🧾 ' + esc(x.invoice_no) : ''}${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}</p>
     <div class="bigshots">${x.photos.map(p => urls[p] ? `<button type="button" class="shotbtn" data-view="${esc(urls[p])}"><img src="${esc(urls[p])}" alt="צילום חשבונית"></button>` : '').join('') || '<p class="muted">אין תמונות</p>'}</div>
     ${x.photos.length ? '<p class="muted" style="margin:0;font-size:.85rem">לחיצה על תמונה פותחת אותה במסך מלא · לחיצה כפולה מגדילה · אפשר לגרור ולהגדיל באצבעות</p>' : ''}
+    ${x.phone || x.address || x.city ? `<div class="row" style="flex-wrap:wrap;gap:8px">${x.address || x.city ? `<span>📍 <b>${esc([x.address, x.city].filter(Boolean).join(', '))}</b></span>` : ''}
+      ${x.phone ? `<a class="btn sun" href="tel:${esc(x.phone)}" dir="ltr">📞 ${esc(x.phone)}</a>` : ''}${x.address || x.city ? `<a class="btn ghost" target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent([x.address, x.city].filter(Boolean).join(' '))}">🧭 Waze</a>` : ''}</div>` : ''}
     ${x.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(x.notes)}</div>` : ''}
     ${x.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(x.routing).replace(/\n/g, "<br>")}</div>` : ""}
     <h3>הערות לביצוע ${openReq ? `<span class="chip bad">${openReq} חובה פתוחות</span>` : T.length ? '<span class="chip ok">הכול טופל</span>' : ''}</h3>
