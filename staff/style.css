@@ -564,3 +564,27 @@ body.inviewer{overflow:hidden}
 .routenote{background:#E0F2FE;border-inline-start-color:#0369A1}
 .cashbadge{display:inline-block;background:#DCFCE7;color:#14532D;border:1px solid #16A34A;border-radius:8px;padding:2px 8px;font-weight:700;font-size:.9rem;width:fit-content}
 .cashnote{background:#DCFCE7;border-color:#16A34A;color:#14532D}
+/* ===== מסכי שליחים (סקיצה 24.12) ===== */
+.pbar{display:block;height:10px;background:#f1e4d8;border-radius:6px;overflow:hidden;margin-top:6px}.pbar i{display:block;height:100%;background:var(--ok)}
+.okt{color:#14532D}
+.nextstop{border:2px solid var(--brand);box-shadow:0 4px 14px #c2410c22}
+.lbl{font-size:.85rem;font-weight:700;color:var(--brand-strong)}
+.big{font-size:1.1rem}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.pkbadge,.latebadge{display:inline-block;border-radius:8px;padding:2px 8px;font-weight:700;font-size:.9rem}
+.pkbadge{background:#FFEDD5;color:var(--brand-strong)}.latebadge{background:#FEE2E2;color:#B91C1C}
+.bigbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.bigbtns>*{min-height:54px;display:flex;align-items:center;justify-content:center;font-size:1.05rem;text-decoration:none}
+.bigbtns .okb{grid-column:1/-1;min-height:64px;font-size:1.25rem;background:#15803D;color:#fff;border-color:#15803D}
+.stops{display:flex;flex-direction:column}
+.stoprow{display:flex;gap:10px;align-items:center;padding:10px 2px;border:0;border-top:1px solid #f1e4d8;background:none;text-align:start;font:inherit;color:inherit;width:100%;min-height:52px}
+.stops>.stoprow:first-child{border-top:0}.stoprow .who{flex:1;min-width:0;display:flex;flex-direction:column}.stoprow .who span{font-size:.88rem;color:#57534e}
+.stoprow.done .stopn{background:#15803D}.stoprow.done b{text-decoration:line-through;color:#78716c}.stoprow.fail .stopn{background:#B91C1C}
+.alertrow{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px;border-radius:12px;font:700 1rem inherit;border:0;margin-top:6px;text-align:start;min-height:48px}
+.alertrow.r{background:#FEE2E2;color:#B91C1C}.alertrow.y{background:#FEF3C7;color:#92400E}.alertrow.g{background:#DCFCE7;color:#14532D}
+.courcard{display:flex;gap:10px;align-items:center;width:100%;text-align:start;font:inherit;color:inherit}
+.courcard.on{border:2px solid var(--brand)}.courcard .who{flex:1;min-width:0;display:flex;flex-direction:column}.courcard .who span{font-size:.88rem;color:#57534e}
+.courcard .av{width:44px;height:44px;border-radius:50%;background:var(--sun);display:grid;place-items:center;font-size:1.3rem;flex:none}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#15803D;margin-inline-end:5px}.dot.off{background:#a8a29e}
+.cashsum{font-weight:700;text-align:center;color:#14532D}.cashsum small{display:block;font-weight:400;color:#57534e;font-size:.75rem}
+.rmap.small{height:170px;margin-top:0}
