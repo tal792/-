@@ -588,3 +588,6 @@ body.inviewer{overflow:hidden}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#15803D;margin-inline-end:5px}.dot.off{background:#a8a29e}
 .cashsum{font-weight:700;text-align:center;color:#14532D}.cashsum small{display:block;font-weight:400;color:#57534e;font-size:.75rem}
 .rmap.small{height:170px;margin-top:0}
+.rcpt{margin:6px 0}.rcptshots{display:flex;gap:8px;overflow-x:auto;margin-top:4px}
+.rcptshots .shotbtn{flex:0 0 auto;width:120px;height:150px;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.rcptshots img{width:100%;height:100%;object-fit:cover}

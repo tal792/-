@@ -3455,7 +3455,8 @@ async function viewCourier(view) {
   const t0 = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
   const [ALL, { data: D }] = await Promise.all([myJobs(), sb.from('delivery_jobs').select('id,customer_name,delivered_at,cash_collected,packages').eq('courier_id', me.id).eq('status', 'delivered').gte('delivered_at', t0).order('delivered_at', { ascending: false })]);
   if (currentRoute() !== 'home') return;
-  let skip = []; try { skip = JSON.parse(sessionStorage.getItem('skip-jobs') || '[]'); } catch {}
+  let skip = [];
+  const nx0 = ALL.find(j => !isFuture(j) && j.status !== 'failed'); const urls = nx0?.photos?.length ? await photoUrls(nx0.photos) : {}; if (currentRoute() !== 'home') return; try { skip = JSON.parse(sessionStorage.getItem('skip-jobs') || '[]'); } catch {}
   const J0 = ALL.filter(j => !isFuture(j)), F = ALL.filter(isFuture).sort((a, b) => a.delivery_date.localeCompare(b.delivery_date));
   const J = [...J0.filter(j => j.status !== 'failed' && !skip.includes(j.id)), ...J0.filter(j => j.status !== 'failed' && skip.includes(j.id)), ...J0.filter(j => j.status === 'failed')];
   const DD = D || [], total = DD.length + J0.length, pk = L => L.reduce((t, j) => t + (j.packages || 0), 0);
@@ -3471,6 +3472,7 @@ async function viewCourier(view) {
       <h2 style="margin:2px 0">${esc(nx.customer_name || 'משלוח #' + nx.shipment_id)}</h2>
       <p class="big" style="margin:0">📍 ${esc(jobAddr(nx)) || '<b class="bad">חסרה כתובת – לברר מול החנות</b>'}</p>
       <div class="tags">${cashTag(nx)}${nx.packages ? `<span class="pkbadge">📦 ${nx.packages} חבילות</span>` : ''}${jobLate(nx) ? '<span class="latebadge">⏰ באיחור</span>' : ''}</div>
+      ${(nx.photos || []).some(p => urls[p]) ? `<div class="rcpt"><b>🧾 הפתק – מה לספק</b><div class="rcptshots">${nx.photos.map(p => urls[p] ? `<button type="button" class="shotbtn" data-view="${esc(urls[p])}"><img src="${esc(urls[p])}" alt="צילום הפתק"></button>` : '').join('')}</div></div>` : ''}
       ${nx.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב</b>${esc(nx.routing).replace(/\n/g, '<br>')}</div>` : ''}
       ${nx.notes ? `<div class="shipnote"><b>⚠️ הערה</b>${esc(nx.notes)}</div>` : ''}
       <div class="bigbtns"><a class="btn sun" href="${nav(nx)}" target="_blank" rel="noopener">🧭 ניווט</a>${nx.phone ? `<a class="btn sun" href="tel:${esc(nx.phone)}">📞 חיוג</a>` : '<span></span>'}
@@ -3483,9 +3485,80 @@ async function viewCourier(view) {
   const q = id => view.querySelector('#' + id);
   q('cshift').onclick = () => { try { localStorage.setItem('share-loc', on ? '0' : '1'); } catch {} on ? stopLoc() : startLoc(); renderView(); };
   view.querySelectorAll('[data-job]').forEach(b => b.onclick = () => openJob(+b.dataset.job));
+  const shots = [...view.querySelectorAll('[data-view]')].map(b => b.dataset.view);
+  view.querySelectorAll('[data-view]').forEach((b, i) => b.onclick = () => imageViewer(shots, i));
   if (nx) { q('nxd').onclick = () => jobEvent(nx, 'delivered'); q('nxf').onclick = () => jobEvent(nx, 'failed'); q('nxo').onclick = () => openJob(nx.id);
     if (q('nxs')) q('nxs').onclick = () => { try { sessionStorage.setItem('skip-jobs', JSON.stringify([...skip.filter(x => x !== nx.id), nx.id])); } catch {} renderView(); }; }
   startLoc();
+}
+
+async function viewJob(view) {
+  try { djobId ||= +sessionStorage.getItem('djob'); } catch {}
+  const [{ data: j }, { data: ev }, N] = await Promise.all([sb.from('delivery_jobs').select('*').eq('id', djobId).maybeSingle(),
+    sb.from('delivery_events').select('*').eq('job_id', djobId).order('server_at'), names()]);
+  if (currentRoute() !== 'djob') return;
+  if (!j) { view.innerHTML = '<section class="card"><p class="muted">המשלוח לא נמצא או שאין הרשאה</p></section>'; return; }
+  const urls = await photoUrls(j.photos), [ic, lb, cls] = DST[j.status], open = !['delivered', 'cancelled'].includes(j.status), mine = j.courier_id === me.id;
+  const nav = j.lat != null ? `https://waze.com/ul?ll=${j.lat},${j.lng}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(jobAddr(j))}&navigate=yes`;
+  view.innerHTML = `<section class="card shipview"><div class="row"><button class="ghost" id="jback">→ חזרה</button><span class="chip ${cls}">${ic} ${lb}</span></div>
+    <h2>${esc(j.customer_name || 'משלוח #' + j.shipment_id)}</h2>
+    <p style="margin:0">${esc(jobAddr(j)) || '<b class="bad">⚠️ חסרה כתובת – לברר מול החנות</b>'}${j.phone ? ` · <a href="tel:${esc(j.phone)}">${esc(j.phone)}</a>` : ''}</p>
+    <p class="muted" style="margin:0">🛵 ${esc(N[j.courier_id]?.full_name || 'לא שובץ')} · הוכן ${fmtTime(j.ready_at)}${j.delivery_date ? ` · 📅 אספקה ${ddm(j.delivery_date)}${jobLate(j) ? ' <b class="bad">⏰ באיחור</b>' : isFuture(j) ? ' (עתידי)' : ''}` : ''}${j.packages ? ` · <b>📦 ${j.packages} חבילות</b>` : ''}</p>
+    ${+j.cash_due > 0 ? `<div class="shipnote cashnote"><b>💵 גבייה במזומן: ₪${+j.cash_due}</b>${j.status === 'delivered' ? 'נגבה ₪' + (+j.cash_collected || 0) : 'לגבות מהלקוח לפני המסירה'}</div>` : ''}
+    ${j.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(j.notes)}</div>` : ''}
+    ${j.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(j.routing).replace(/0\d[\d-]{7,10}/g, m => `<a href="tel:${m}">📞 ${m}</a>`).replace(/\n/g, '<br>')}</div>` : ''}
+    ${open && (mine || me.role === 'manager') ? `<div class="jbtns">
+      <a class="btn sun" href="${nav}" target="_blank" rel="noopener">🧭 ניווט</a>${j.phone ? `<a class="btn sun" href="tel:${esc(j.phone)}">📞 התקשרות</a>` : ''}
+      ${j.status === 'ready' ? '<button class="btn" data-ev="out">🛵 יצאתי לדרך</button>' : ''}${j.status === 'out' ? '<button class="btn" data-ev="arrived">📍 הגעתי</button>' : ''}
+      ${me.role === 'manager' ? '<button class="ghost" id="jre">🔀 שיוך לשליח אחר</button>' : ''}
+      ${j.status === 'failed' ? '<button class="btn" data-ev="retry">🔁 ניסיון נוסף</button>' : '<button class="btn big" data-ev="delivered">נמסר ✅</button><button class="ghost danger" data-ev="failed">❌ לא נמסר / בעיה</button>'}</div>` : ''}
+    <div class="bigshots">${j.photos.map(p => urls[p] ? `<button type="button" class="shotbtn" data-view="${esc(urls[p])}"><img src="${esc(urls[p])}" alt="פתק"></button>` : '').join('')}</div>
+    <h3>ציר זמן</h3><div class="list">${(ev || []).map(e => `<div class="item" style="cursor:default"><span class="who"><b>${{ out: '🛵 יצא', arrived: '📍 הגיע', delivered: '✅ נמסר', failed: '❌ לא נמסר', retry: '🔁 ניסיון נוסף', cancelled: '⛔ בוטל', reassigned: '🔀 שיוך מחדש' }[e.event_type] || e.event_type}${e.reason ? ' · ' + esc(e.reason) : ''}</b>
+      <span>${esc(N[e.actor]?.full_name || '')} · ${fmtTime(e.server_at)}${e.lat != null ? ` · 📍 GPS ±${Math.round(e.acc)}מ׳` : e.event_type.match(/delivered|failed|arrived/) ? ' · ללא GPS' : ''}${e.note ? ' · ' + esc(e.note) : ''}</span></span></div>`).join('') || '<p class="muted" style="margin:0">עוד אין אירועים</p>'}</div></section>`;
+  view.querySelector('#jback').onclick = () => history.length > 1 ? history.back() : goTo(me.role === 'courier' ? 'home' : 'deliv');
+  const shots = [...view.querySelectorAll('[data-view]')].map(b => b.dataset.view);
+  view.querySelectorAll('[data-view]').forEach((b, i) => b.onclick = () => imageViewer(shots, i));
+  view.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => jobEvent(j, b.dataset.ev));
+  const re = view.querySelector('#jre'); if (re) re.onclick = () => {
+    const C = Object.entries(N).filter(([id, p]) => p.role === 'courier' && p.active && id !== j.courier_id);
+    const d = openDialog(`<form class="card" method="dialog"><h2>🔀 שיוך לשליח אחר</h2><label for="rc">שליח<select id="rc">${C.map(([id, p]) => `<option value="${id}">${esc(p.full_name)}</option>`).join('')}</select></label>
+      <label for="rr">סיבה (חובה)<input id="rr" required></label><p class="err" id="rer"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="rok">שיוך</button></div></form>`);
+    d.querySelector('#rok').onclick = async e => { e.preventDefault(); const r = d.querySelector('#rr').value.trim(); if (!r) return (d.querySelector('#rer').textContent = 'צריך סיבה');
+      const { error } = await sb.rpc('delivery_reassign', { p_job: j.id, p_courier: d.querySelector('#rc').value, p_reason: r });
+      if (error) return (d.querySelector('#rer').textContent = error.message); d.close(); toast('שויך ✓'); renderView(); }; };
+}
+
+function jobEvent(j, type) {
+  const idem = crypto.randomUUID?.() || String(Date.now() + Math.random());
+  const fin = type === 'delivered' || type === 'failed';
+  const d = openDialog(`<form class="card" method="dialog"><h2>${{ out: '🛵 יוצא/ת לדרך?', arrived: '📍 הגעת ללקוח?', delivered: '✅ אישור מסירה', failed: '❌ לא נמסר', retry: '🔁 ניסיון נוסף?' }[type]}</h2>
+    <p class="muted" style="margin:0">${esc(j.customer_name || '#' + j.shipment_id)} · ${esc(jobAddr(j))}</p>
+    ${type === 'delivered' && +j.cash_due > 0 ? `<div class="shipnote cashnote"><b>💵 לגבות ₪${+j.cash_due} במזומן</b><label for="jc">סכום שנגבה בפועל<input id="jc" type="number" inputmode="decimal" min="0" step="0.01" value="${+j.cash_due}"></label></div>` : ''}
+    ${type === 'failed' ? `<label for="jr">סיבה (חובה)<select id="jr" required><option value="">— לבחור —</option>${FAIL_REASONS.map(r => `<option>${r}</option>`).join('')}</select></label>` : ''}
+    ${fin ? '<label for="jn">הערה (לא חובה)<textarea id="jn" rows="2"></textarea></label><label for="jp">📷 תמונת הוכחה (לא חובה, בלי אנשים ובלי כרטיס אשראי)<input id="jp" type="file" accept="image/*" capture="environment"></label>' : ''}
+    <p class="err" id="je"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="jok">אישור</button></div></form>`);
+  d.querySelector('#jok').onclick = async e => { e.preventDefault();
+    const q = id => d.querySelector('#' + id), btn = q('jok');
+    if (type === 'failed' && !q('jr').value) return (q('je').textContent = 'צריך לבחור סיבה');
+    const cash = q('jc') ? parseFloat(q('jc').value) : null;
+    if (q('jc') && !(cash >= 0)) return (q('je').textContent = 'צריך לרשום כמה נגבה (0 אם לא שולם)');
+    btn.disabled = true; btn.textContent = 'שומר…';
+    try {
+      const g = await gpsNow(); let proof = null;
+      if (fin && q('jp').files[0]) proof = await uploadShipPhoto(q('jp').files[0]);
+      const { error } = await sb.rpc('delivery_event', { p_job: j.id, p_type: type, p_reason: q('jr')?.value || null, p_note: q('jn')?.value.trim() || null,
+        p_lat: g?.lat ?? null, p_lng: g?.lng ?? null, p_acc: g?.acc ?? null, p_gps_at: g?.at ?? null, p_proof: proof, p_idem: idem, p_client_at: new Date().toISOString(), p_cash: cash });
+      if (error) throw error;
+      d.close(); toast(type === 'delivered' ? 'נמסר ✅ ממשיכים לעצירה הבאה' : 'נשמר' + (g ? '' : ' (ללא מיקום GPS)'));
+      fin && me.role === 'courier' ? goTo('home') : renderView();
+    } catch (x) { btn.disabled = false; btn.textContent = 'אישור'; q('je').textContent = navigator.onLine ? (x.message || 'השמירה נכשלה') : 'אין אינטרנט – לא נשמר. נסו שוב כשיש קליטה.'; }
+  };
+}
+
+async function viewHist(view) {
+  const J = await myJobs(false); if (currentRoute() !== 'hist') return;
+  view.innerHTML = `<section class="card"><h2>🕘 היסטוריה (30 יום)</h2><p class="muted" style="margin:0">נמסרו: <b>${J.filter(j => j.status === 'delivered').length}</b> משלוחים · <b>${J.filter(j => j.status === 'delivered').reduce((t, j) => t + (j.packages || 0), 0)}</b> חבילות</p></section><section class="shiplist">${J.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(j => jobCard(j)).join('') || '<section class="card"><p class="muted" style="margin:0">אין עדיין משלוחים שהסתיימו</p></section>'}</section>`;
+  view.querySelectorAll('[data-job]').forEach(b => b.onclick = () => openJob(+b.dataset.job));
 }
 
 async function viewRoute(view) {
