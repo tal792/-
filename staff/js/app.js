@@ -63,7 +63,7 @@ const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
-    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['deliv', '🛵', 'שליחים'], ['djob', '📦', 'משלוח'], ['more', '☰', 'עוד'],
+    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['deliv', '🛵', 'שליחים'], ['djob', '📦', 'משלוח'], ['more', '☰', 'ניהול'],
   ],
   // עובד: רק צ׳אט, משימות, משמרות (+אילוצים, חופש), דיווח והתראות. כל השאר – מנהל/אחראי משמרת
   employee: [
@@ -177,7 +177,7 @@ function renderView() {
   const old = document.getElementById('view'), view = old.cloneNode(false);
   old.replaceWith(view);
   clearInterval(clockTimer);
-  const fab = document.getElementById('fab'); if (fab) fab.hidden = ['pick', 'shipnew', 'shipview', 'chat', 'chatroom', 'chatinfo'].includes(currentRoute());
+  const fab = document.getElementById('fab'); if (fab) fab.hidden = ['schedule', 'pick', 'shipnew', 'shipview', 'chat', 'chatroom', 'chatinfo'].includes(currentRoute());
   document.body.classList.toggle('inroom', ['chatroom', 'chatinfo'].includes(currentRoute()));
   if (currentRoute() !== 'chatroom') room = null;
   Promise.resolve(routeTo(currentRoute(), view)).then(() => {
@@ -645,15 +645,33 @@ function newTaskDialog(map, shifts, done) {
 // ---------- סיכום ודיווחים פתוחים – לוח הבקרה ----------
 const KINDS = { problem: ['⚠️', 'בעיה בחנות'], shortage: ['📦', 'חוסר במלאי'], damaged: ['💔', 'מוצר פגום'], received: ['🚚', 'סחורה שהתקבלה'] };
 
+// חוסרים בסידור: מהיום עד סוף השבוע הבא
+async function schedGaps() {
+  const from = todayIL(), w1 = weekStartOf(from), end = addDays(w1, 13);
+  const [shifts, staffing, asg] = await Promise.all([shiftTypes(), sb.from('staffing').select('*').then(r => r.data || []),
+    sb.from('assignments').select('day, shift_type_id').gte('day', from).lte('day', end).then(r => r.data || [])]);
+  return [w1, addDays(w1, 7)].map(week => { const days = [...Array(7)].map((_, i) => addDays(week, i)).filter(d => d >= from && missingOn({ shifts, staffing, asg }, d));
+    return { week, days, n: days.reduce((t, d) => t + missingOn({ shifts, staffing, asg }, d), 0) }; }).filter(x => x.n);
+}
+// כל מה שמחכה למנהל – משמש את לוח הבקרה ואת מסך "ניהול"
+async function managerPending() {
+  const cnt = q => q.then(r => r.count || 0), head = { count: 'exact', head: true };
+  const [gaps, leaves, swaps, goods, onShift, jobs] = await Promise.all([schedGaps(),
+    sb.from('leave_requests').select('*').eq('status', 'pending').order('start_date').then(r => r.data || []),
+    cnt(sb.from('swap_requests').select('id', head).eq('status', 'pending')),
+    cnt(sb.from('goods_requests').select('id', head).in('status', ['open', 'picking'])),
+    sb.from('attendance').select('*').is('clock_out', null).order('clock_in').then(r => r.data || []),
+    sb.from('delivery_jobs').select('id, status, courier_id, delivery_date').not('status', 'in', '(delivered,cancelled)').then(r => r.data || [])]);
+  return { gaps, leaves, swaps, goods, onShift, stale: onShift.filter(a => todayIL(new Date(a.clock_in)) < todayIL()),
+    late: jobs.filter(jobLate).length, nocour: jobs.filter(j => j.status === 'ready' && !j.courier_id).length };
+}
 async function managerSummary(view) {
-  const [tasks, reps, map, lv, sw, gd, sh] = await Promise.all([
+  const [tasks, reps, map, P, ships] = await Promise.all([
     fetchTasks(todayIL()).catch(() => []),
     sb.from('reports').select('*').eq('status', 'open').neq('kind', 'shortage').order('created_at', { ascending: false }).limit(20).then(r => r.data || []),
-    names(),
-    sb.from('leave_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').then(r => r.count || 0),
-    sb.from('swap_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').then(r => r.count || 0),
-    sb.from('goods_requests').select('id', { count: 'exact', head: true }).in('status', ['open', 'picking']).then(r => r.count || 0),
-    sb.from('attendance').select('id', { count: 'exact', head: true }).is('clock_out', null).then(r => r.count || 0),
+    names(), managerPending(),
+    sb.from('shipments').select('id', { count: 'exact', head: true }).in('status', ['pending', 'preparing']).then(r => r.count || 0),
+    branches(),
   ]);
   // מי עוד לא הגיש אילוצים לשבוע הבא (רק ביום שני)
   let noAvail = 0;
@@ -667,22 +685,35 @@ async function managerSummary(view) {
   const pct = tasks.length ? Math.round(done / tasks.length * 100) : 0;
   const urls = await photoUrls(reps.map(r => r.photo_path));
   const late = tasks.filter(isLate).length;
-  const rows = [[late, 'bad', 'משימות באיחור', '#tasks'], [reps.length, 'warn', 'דיווחים פתוחים', '#openrepsbox'],
-    [lv, 'brand', 'בקשות חופש לאישור', '#schedule'], [sw, 'brand', 'בקשות החלפה לאישור', '#schedule'], [gd, 'brand', 'רשימות סחורה לליקוט', '#goods'],
-    [noAvail, 'warn', 'לא הגישו אילוצים (עד מחר בחצות)', '#schedule']].filter(r => r[0]);
+  const row = (t, sub, act, btn) => `<div class="item todo" style="cursor:default"><span class="who"><b>${t}</b>${sub ? `<span>${sub}</span>` : ''}</span><button class="ghost" ${act}>${btn}</button></div>`;
+  const rows = [
+    ...P.gaps.map(g => row(`חסרים ${g.n} בסידור`, `${g.week === weekStartOf(todayIL()) ? 'השבוע' : 'שבוע הבא'}: ${g.days.map(dayLabel).join(', ')}`, `data-gap="${g.week}"`, 'לשבץ')),
+    ...P.leaves.map(l => leaveRow(l, map)),
+    P.swaps && row(`${P.swaps} בקשות החלפה`, 'מחכות לאישור', 'data-to="schedule"', 'לראות'),
+    ...P.stale.map(a => row(`משמרת לא נסגרה: ${esc(nameOf(map, a.user_id))}`, `מ-${fmtTime(a.clock_in)}`, `data-stale="${a.id}"`, 'לסגור')),
+    P.late && row(`${P.late} משלוחים באיחור`, 'עבר יום האספקה', 'data-dl="late"', 'לראות'),
+    P.nocour && row(`${P.nocour} משלוחים בלי שליח`, 'מוכנים במחסן', 'data-dl="nocour"', 'לשייך'),
+    late && row(`${late} משימות באיחור`, '', 'data-to="tasks"', 'לראות'),
+    reps.length && row(`${reps.length} דיווחים פתוחים`, '', 'data-scroll="openrepsbox"', 'לראות'),
+    P.goods && row(`${P.goods} רשימות סחורה`, 'מחכות לליקוט', 'data-to="goods"', 'לליקוט'),
+    noAvail && row(`${noAvail} לא הגישו אילוצים`, 'אפשר עד מחר בחצות', 'data-av="1"', 'לתזכר'),
+  ].filter(Boolean);
   view.insertAdjacentHTML('afterbegin', `
-    <section class="card attn"><h2>דורש טיפול</h2>
-      ${rows.length ? rows.map(([n, c, t, h]) => `<a class="att ${c}" href="${h}"><span class="n">${n}</span>${t}<small>←</small></a>`).join('') : '<p class="att ok"><span class="n">✓</span>הכול בסדר, אין מה לטפל עכשיו</p>'}</section>
     <section class="kpis strip3">
-      <a class="kpi" href="#home" data-scroll="shiftcard"><b>${sh}</b><span>במשמרת</span></a>
-      <a class="kpi" href="#home" data-scroll="onlinecard"><b id="onlinecount">–</b><span>מחוברים</span></a>
-      <a class="kpi" href="#tasks"><span class="ring" style="--p:${pct}"><b>${pct}%</b></span><span>משימות היום ${done}/${tasks.length}</span></a>
+      <button class="kpi" data-scroll="shiftcard"><b>${P.onShift.length}</b><span>במשמרת</span></button>
+      <button class="kpi" data-to="ship"><b>${ships}</b><span>משלוחים להכנה</span></button>
+      <button class="kpi" data-to="tasks"><b>${pct}%</b><span>משימות ${done}/${tasks.length}</span></button>
     </section>
-    <details class="card fold" id="openrepsbox" ${reps.length ? 'open' : ''}><summary><h2>📣 דיווחים פתוחים (${reps.length})</h2></summary><div class="list" id="openreps">${reps.length ? reps.map(r => reportRow(r, map, urls, true)).join('') : '<p class="muted">אין דיווחים פתוחים</p>'}</div></details>`);
-  view.querySelectorAll('.attn a[href^="#openreps"], .strip3 [data-scroll]').forEach(a => a.onclick = e => {
-    const id = a.dataset.scroll || 'openrepsbox', el = document.getElementById(id); if (!el) return;
-    e.preventDefault(); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
+    <section class="card" id="todo"><h2>מחכה לך${rows.length ? ` (${rows.length})` : ''}</h2><div class="list">${rows.length ? rows.join('') : '<p class="att ok">✓ הכול בסדר, אין מה לטפל עכשיו</p>'}</div></section>
+    <details class="card fold" id="openrepsbox"><summary><h2>דיווחים פתוחים (${reps.length})</h2></summary><div class="list" id="openreps">${reps.length ? reps.map(r => reportRow(r, map, urls, true)).join('') : '<p class="muted">אין דיווחים פתוחים</p>'}</div></details>`);
+  const on = (k, f) => view.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => f(b.dataset[k]));
+  on('to', r => { if (r === 'schedule') schedTab = 'plan'; goTo(r); });
+  on('gap', w => { schedWeek = w; schedTab = 'plan'; goTo('schedule'); });
+  on('av', () => { schedWeek = addDays(weekStartOf(todayIL()), 7); schedTab = 'avail'; goTo('schedule'); });
+  on('dl', k => { Object.assign(dfil, { st: k, c: '', dd: '', rd: '' }); goTo('deliv'); });
+  on('stale', id => attDialog(P.stale.find(a => a.id == id), map, renderView));
+  on('scroll', id => { const el = document.getElementById(id); if (!el) return; if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  bindLeaves(view, renderView);
   document.getElementById('openreps').onclick = async e => {
     const b = e.target.closest('[data-handle]');
     if (!b) return;
@@ -874,14 +905,14 @@ async function managerLive(view) {
     names(),
   ]);
   await branches();
-  const anchor = view.querySelector('.kpis');
+  const anchor = document.getElementById('openrepsbox');
   if (!anchor) return;
   anchor.insertAdjacentHTML('afterend', `
-    <details class="card fold" id="shiftcard"><summary><h2>🟢 במשמרת עכשיו (${onShift?.length || 0})</h2></summary>
+    <section class="card" id="shiftcard"><h2>במשמרת עכשיו (${onShift?.length || 0})</h2>
       <div class="list">${onShift?.length ? onShift.map(a => `<div class="item" style="cursor:default">
         <span class="avatar">${esc(initials(nameOf(map, a.user_id)))}</span>
-        <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
-        <button class="ghost" data-attout="${a.id}">הוצאה</button></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></details>
+        <span class="who"><b>${esc(nameOf(map, a.user_id))}</b><span>${a.branch_id ? esc(branchName(a.branch_id)) + ' · ' : ''}מ-${hm(a.clock_in)} · ${fmtDur(minsSince(a.clock_in))}</span></span>
+        <button class="ghost" data-attout="${a.id}">הוצאה</button></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
     <details class="card fold"><summary><h2>✉️ הודעות אחרונות שנשלחו</h2></summary><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></details>`);
   const shiftCard = document.getElementById('shiftcard');
   if (shiftCard) renderClosings(shiftCard);
@@ -1077,17 +1108,32 @@ function plannedHours(W) {
   return out;
 }
 
-let schedWeek = null;
+let schedWeek = null, schedTab = 'plan';
+// כמה חסרים בכל יום (לפי "כמה עובדים צריך")
+const missingOn = (W, d) => W.shifts.reduce((t, st) => t + Math.max(0, (W.staffing.find(x => x.weekday === dowOf(d) && x.shift_type_id === st.id)?.needed || 0) - W.asg.filter(a => a.day === d && a.shift_type_id === st.id).length), 0);
 let staffPhones = {};
 async function viewSchedule(view) {
   schedWeek ||= addDays(weekStartOf(todayIL()), 7);
-  view.innerHTML = '<section class="card"><p class="muted">טוען את הסידור…</p></section>';
-  const W = await loadWeek(schedWeek);
+  if (!view.querySelector('.schedpage')) view.innerHTML = '<section class="card"><div class="skel"></div><div class="skel short"></div></section>';
+  const wk0 = schedWeek, W = await loadWeek(wk0); if (wk0 !== schedWeek) return;
   const [{ data: leavesP }, { data: swaps }] = await Promise.all([
     sb.from('leave_requests').select('*').eq('status', 'pending').order('start_date'),
     sb.from('swap_requests').select('*, a:assignments(day, shift_type_id)').eq('status', 'pending').order('created_at')]);
-  if (currentRoute() !== 'schedule') return;
   staffPhones = Object.fromEntries(((await sb.from('profiles').select('id, phone')).data || []).map(p => [p.id, p.phone]));
+  if (currentRoute() !== 'schedule' || wk0 !== schedWeek) return;
+  paintSchedule(view, W, leavesP, swaps);
+}
+const leaveRow = (l, map) => `<div class="item" style="cursor:default;flex-wrap:wrap"><span class="who"><b>${esc(nameOf(map, l.user_id))} · ${LEAVE[l.kind][1]}</b>
+    <span>${leaveDates(l)}${l.note ? ' · ' + esc(l.note) : ''}${l.photo_path ? ' · אישור מצורף' : ''}</span></span>
+    <button class="ghost" data-leave="${l.id}" data-ok="1">אישור</button><button class="ghost danger" data-leave="${l.id}" data-ok="0">דחייה</button></div>`;
+const bindLeaves = (view, done) => view.querySelectorAll('[data-leave]').forEach(b => b.onclick = async () => {
+  b.disabled = true;
+  const ok = b.dataset.ok === '1';
+  const { error } = await sb.from('leave_requests').update({ status: ok ? 'approved' : 'rejected' }).eq('id', b.dataset.leave);
+  if (error) { b.disabled = false; return toast('הפעולה נכשלה'); }
+  toast(ok ? 'אושר. הימים מסומנים בסידור כ"לא זמין"' : 'הבקשה נדחתה'); done();
+});
+function paintSchedule(view, W, leavesP, swaps) {
   const { issues, bad } = findIssues(W);
   const planned = plannedHours(W);
   const people = Object.values(W.map).filter(p => p.active);
@@ -1095,56 +1141,68 @@ async function viewSchedule(view) {
   const published = W.wk?.status === 'published';
   const need = (d, st) => W.staffing.find(x => x.weekday === dowOf(d) && x.shift_type_id === st.id)?.needed || 0;
 
-  view.innerHTML = `
-  <section class="card">
-    <div class="row">
-      <button class="ghost" id="wprev" aria-label="שבוע קודם">→</button>
-      <div style="text-align:center"><h2>${dayLabel(W.week)} – ${dayLabel(W.end)}</h2>
-        <span class="chip ${published ? 'ok' : 'brand'}">${published ? 'פורסם ' + fmtTime(W.wk.published_at) : 'טיוטה – העובדים עוד לא רואים'}</span></div>
-      <button class="ghost" id="wnext" aria-label="שבוע הבא">←</button>
-    </div>
-    <div class="actions"><button class="btn sun" id="auto">✨ הצעת שיבוץ אוטומטית</button><button class="btn" id="pub">${published ? 'פרסום מחדש' : 'פרסום לעובדים'}</button></div>
-    <p class="muted" style="margin:0">אילוצים הוגשו: ${W.subs.length} מתוך ${emps.length} עובדים</p>
-  </section>
-  ${leavesP?.length ? `<section class="card"><h2>🏖️ בקשות חופש ומחלה (${leavesP.length})</h2><div class="list">${leavesP.map(l => `<div class="item" style="cursor:default">
-      <span class="avatar">${LEAVE[l.kind][0]}</span><span class="who"><b>${esc(nameOf(W.map, l.user_id))} · ${LEAVE[l.kind][1]}</b>
-      <span>${leaveDates(l)}${l.note ? ' · ' + esc(l.note) : ''}${l.photo_path ? ' · 📎 אישור מצורף' : ''}</span></span>
-      <button class="ghost" data-leave="${l.id}" data-ok="1">אישור</button><button class="ghost danger" data-leave="${l.id}" data-ok="0">דחייה</button></div>`).join('')}</div></section>` : ''}
+  const conflicts = issues.filter(i => !i.startsWith('חסר ')), miss = Object.fromEntries(W.days.map(d => [d, missingOn(W, d)]));
+  const missAll = Object.values(miss).reduce((a, b) => a + b, 0), open = todayIL() <= addDays(W.week, -5);
+  const TABS = { plan: 'סידור', avail: 'אילוצים', hours: 'שעות', set: 'הגדרות' };
+  const longDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('he-IL', { weekday: 'long', timeZone: 'UTC' }).replace('יום ', '') + ' ' + dayLabel(d).split(' ')[1];
+  const notSub = emps.filter(p => !W.subs.some(x => x.user_id === p.id)), pend = (leavesP?.length || 0) + (swaps?.length || 0);
+
+  const plan = () => `
+  <div class="wkstrip">${W.days.map(d => { const has = W.asg.some(a => a.day === d);
+    return `<button data-jump="${d}" class="${miss[d] ? 'x' : has ? 'o' : ''}" aria-label="${longDay(d)}: ${miss[d] ? 'חסרים ' + miss[d] : has ? 'מלא' : 'אין משמרות'}">${WEEKDAYS[dowOf(d)]}<b>${miss[d] || (has ? '✓' : '–')}</b></button>`; }).join('')}</div>
+  ${leavesP?.length ? `<section class="card"><h2>בקשות חופש ומחלה (${leavesP.length})</h2><div class="list">${leavesP.map(l => leaveRow(l, W.map)).join('')}</div></section>` : ''}
   ${swaps?.length ? `<section class="card"><h2>בקשות החלפה</h2><div class="list">${swaps.map(r => {
       const st = W.shifts.find(s => s.id === r.a?.shift_type_id);
       return `<div class="item" style="cursor:default"><span class="who"><b>${esc(nameOf(W.map, r.requester_id))} ← ${esc(nameOf(W.map, r.target_id))}</b>
         <span>${r.a ? dayLabel(r.a.day) : ''} ${esc(st?.name || '')}${r.note ? ' · ' + esc(r.note) : ''}</span></span>
         <button class="ghost" data-swap="${r.id}" data-ok="1">אישור</button><button class="ghost danger" data-swap="${r.id}" data-ok="0">דחייה</button></div>`; }).join('')}</div></section>` : ''}
-  ${issues.length ? `<section class="card issues"><h2>⚠️ ${issues.length} בעיות בסידור</h2><ul>${issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></section>`
-    : W.asg.length ? '<section class="card"><p class="chip ok" style="justify-self:start;margin:0">✓ אין התנגשויות</p></section>' : ''}
-  <section class="card"><h2>הסידור</h2><div class="sched">
-    ${W.days.map(d => `<div class="sday"><b class="sdl">${dayLabel(d)}</b>${W.shifts.map(st => {
+  <p class="att ${missAll ? 'bad' : 'ok'}">${missAll ? `חסרים ${missAll} עובדים השבוע` : W.asg.length ? '✓ כל המשמרות מאוישות' : 'אין עדיין שיבוצים'}</p>
+  ${conflicts.length ? `<section class="card issues"><h2>⚠️ ${conflicts.length} התנגשויות</h2><ul>${conflicts.map(i => `<li>${esc(i)}</li>`).join('')}</ul></section>` : ''}
+  <div class="sched">${W.days.map(d => { const extra = [];
+    const rows = W.shifts.map(st => {
       const here = W.asg.filter(a => a.day === d && a.shift_type_id === st.id), n = need(d, st);
-      if (!n && !here.length) return `<div class="srow dim"><span class="sname">${esc(st.name)}</span><button class="add" data-day="${d}" data-st="${st.id}" aria-label="שיבוץ">+</button></div>`;
-      return `<div class="srow"><span class="sname">${esc(st.name)} <small class="${here.length < n ? 't-bad' : 'muted'}">${here.length}/${n}</small></span>
-        <span class="slots">${here.map(a => `<button class="slot ${bad.has(a.id) ? 'x' : ''}" data-edit="${a.id}" title="עריכה">${esc(nameOf(W.map, a.user_id))}${a.start_time ? ' <small>' + hrsLabel(effSt(a, st)) + '</small>' : ''}${bad.has(a.id) ? ' ⚠' : ''}</button>`).join('')}</span>
-        <button class="add" data-day="${d}" data-st="${st.id}" aria-label="שיבוץ">+</button></div>`;
-    }).join('')}</div>`).join('')}
-  </div></section>
-  ${W.asg.length ? `<section class="card"><div class="row"><h2>📲 שליחת הסידור בוואטסאפ</h2><button class="ghost" id="waall">כל הסידור לקבוצה</button></div>
-    ${published ? '' : '<p class="muted" style="margin:0">⚠️ הסידור עוד לא פורסם – באפליקציה העובדים עוד לא רואים אותו.</p>'}
-    <div class="list">${people.filter(p => W.asg.some(a => a.user_id === p.id)).map(p => {
+      if (!n && !here.length) { extra.push(st); return ''; }
+      return `<div class="srow"><span class="sname"><b>${esc(st.name)}</b><small>${hrsLabel(st)}</small></span>
+        <span class="slots">${here.map(a => `<button class="slot ${bad.has(a.id) ? 'x' : ''}" data-edit="${a.id}" title="עריכה">${esc(nameOf(W.map, a.user_id))}${a.start_time ? ' <small>' + hrsLabel(effSt(a, st)) + '</small>' : ''}${bad.has(a.id) ? ' ⚠' : ''}</button>`).join('')}${here.length < n
+          ? `<button class="add need1" data-day="${d}" data-st="${st.id}">+ לשבץ${n - here.length > 1 ? ' ' + (n - here.length) : ''}</button>` : `<button class="add" data-day="${d}" data-st="${st.id}" aria-label="הוספת עובד ל${esc(st.name)}">+</button>`}</span></div>`; }).join('');
+    return `<section class="card sday" id="day-${d}"><h3>${longDay(d)}<span class="chip ${miss[d] ? 'bad' : rows ? 'ok' : 'brand'}">${miss[d] ? 'חסר ' + miss[d] : rows ? 'מלא' : 'סגור'}</span></h3>${rows}
+      ${extra.length ? `<div class="srow extra"><small class="muted">להוסיף:</small>${extra.map(st => `<button class="add wide" data-day="${d}" data-st="${st.id}">+ ${esc(st.name)}</button>`).join('')}</div>` : ''}</section>`; }).join('')}</div>
+  ${W.asg.length ? `<details class="card fold"><summary><h2>שליחת הסידור בוואטסאפ</h2></summary><div class="list"><button class="btn sun" id="waall">כל הסידור לקבוצה</button>
+    ${published ? '' : '<p class="muted" style="margin:0">הסידור עוד לא פורסם, והעובדים לא רואים אותו באפליקציה.</p>'}
+    ${people.filter(p => W.asg.some(a => a.user_id === p.id)).map(p => {
       const n = W.asg.filter(a => a.user_id === p.id).length, ph = staffPhones[p.id];
       return `<div class="item" style="cursor:default"><span class="avatar">${esc(initials(p.full_name))}</span>
         <span class="who"><b>${esc(p.full_name)}</b><span>${n} משמרות${ph ? '' : ' · אין טלפון שמור'}</span></span>
-        <button class="btn sun" data-wa="${p.id}">📲 שליחה</button></div>`; }).join('')}</div></section>` : ''}
-  <section class="card"><h2>אילוצי העובדים</h2><div class="tablewrap"><table class="grid7">
-    <thead><tr><th>עובד</th>${W.days.map(d => `<th>${WEEKDAYS[dowOf(d)]}</th>`).join('')}</tr></thead>
-    <tbody>${emps.map(p => { const sub = W.subs.find(x => x.user_id === p.id);
-      return `<tr><td>${esc(p.full_name)} ${sub ? '' : '<span class="chip brand">לא הגיש</span>' + W.otherSubs.filter(x => x.user_id === p.id && x.week_start > W.week).slice(0, 1).map(x => `<button type="button" class="weekjump" data-week="${x.week_start}">הוגש לשבוע ${dayLabel(x.week_start)} ←</button>`).join('')}${sub?.note ? `<br><small class="muted">💬 ${esc(sub.note)}</small>` : ''}</td>${W.days.map(d => {
-        const v = W.avail.find(x => x.user_id === p.id && x.day === d); const t = !v && sub ? '✓' : availText(v, W.shifts);
-        return `<td class="${t === '✕' ? 't-bad' : t === '✓' ? 't-ok' : ''}">${esc(t)}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div></section>
-  <section class="card"><h2>שעות עבודה</h2><div class="tablewrap"><table class="grid7 whours">
+        <button class="btn sun" data-wa="${p.id}">שליחה</button></div>`; }).join('')}</div></details>` : ''}
+  <div class="schedbar"><button class="btn sun" id="auto">שיבוץ אוטומטי</button><button class="btn" id="pub">${published ? 'פרסום מחדש' : 'פרסום לעובדים'}</button></div>`;
+
+  const cells = p => { const sub = W.subs.find(x => x.user_id === p.id);
+    return `<div class="avdays">${W.days.map(d => { const v = W.avail.find(x => x.user_id === p.id && x.day === d), k = !v ? (sub ? 'ok' : 'na') : v.leave || v.status === 'cant' ? 'bad' : v.status === 'partial' ? 'part' : 'ok';
+      const t = v?.leave ? LEAVE[v.leave][1] : k === 'part' ? availText(v, W.shifts) : k === 'bad' ? 'לא' : k === 'ok' ? '✓' : '?';
+      return `<span class="${k}"><b>${WEEKDAYS[dowOf(d)]}</b>${esc(t)}</span>`; }).join('')}</div>`; };
+  const avail = () => `
+  ${notSub.length ? `<section class="card"><h2>לא הגישו (${notSub.length})</h2>${open ? '' : `<p class="muted" style="margin:0">ההגשה לשבוע הזה נסגרה ב-${dayLabel(addDays(W.week, -5))}. אפשר עדיין לשבץ ידנית.</p>`}
+    <div class="list">${notSub.map(p => { const o = W.otherSubs.find(x => x.user_id === p.id && x.week_start > W.week), lv = W.avail.some(v => v.user_id === p.id && v.leave);
+      return `<div class="item" style="cursor:default;flex-wrap:wrap"><span class="who"><b>${esc(p.full_name)}</b>${o ? `<button type="button" class="weekjump" data-week="${o.week_start}">הוגש לשבוע ${dayLabel(o.week_start)} ←</button>` : '<span>לא הגיש/ה</span>'}</span>
+        ${open ? `<button class="ghost" data-remind="${p.id}">תזכורת</button>` : ''}${lv ? cells(p) : ''}</div>`; }).join('')}</div></section>` : ''}
+  ${emps.filter(p => !notSub.includes(p)).map(p => { const sub = W.subs.find(x => x.user_id === p.id);
+    return `<section class="card avcard"><div class="row"><h2>${esc(p.full_name)}</h2><span class="chip ok">הוגש</span></div>${cells(p)}${sub.note ? `<p class="muted" style="margin:0">הערה: ${esc(sub.note)}</p>` : ''}</section>`; }).join('')}
+  <div class="avlegend"><span class="chip ok">✓ יכול</span><span class="chip warnc">חלק מהיום</span><span class="chip bad">לא יכול</span></div>`;
+
+  const hours = () => `<section class="card"><h2>שעות עבודה</h2><div class="tablewrap"><table class="grid7 whours">
     <thead><tr><th>עובד</th><th>מתוכנן בשבוע הזה</th><th>בפועל השבוע</th><th>בפועל החודש</th></tr></thead>
     <tbody>${(() => { const wkA = actualHours(W.att, W.weekStartDt), moA = actualHours(W.att, W.monthStart);
       return people.map(p => `<tr><td>${esc(p.full_name)}</td><td>${fmtH(planned[p.id] || 0)}</td><td>${fmtH(wkA[p.id] || 0)}</td><td>${fmtH(moA[p.id] || 0)}</td></tr>`).join(''); })()}</tbody></table></div>
-    <p class="muted" style="margin:0;font-size:.85rem">"בפועל" מחושב מדיווחי הכניסה והיציאה. "השבוע" ו"החודש" הם הנוכחיים.</p></section>
-  <details class="card" id="stypes"><summary><h2 style="display:inline">סוגי משמרות ושעות</h2></summary>
+    <p class="muted" style="margin:0;font-size:.85rem">"מתוכנן" הוא לשבוע שמוצג למעלה. "בפועל" מחושב מהכניסות והיציאות של השבוע והחודש הנוכחיים.</p>
+    <a class="btn ghost block" href="#attendance">תיקון כניסות ויציאות</a></section>`;
+
+  const settings = () => `
+  <section class="card" id="needbox"><h2>כמה עובדים צריך בכל משמרת</h2>
+    <div class="tablewrap"><table class="grid7 needs"><thead><tr>${WEEKDAYS.map(w => `<th>${w}</th>`).join('')}</tr></thead>
+    <tbody>${W.shifts.map(st => `<tr class="nname"><td colspan="7">${esc(shiftLabel(st))}</td></tr><tr>${WEEKDAYS.map((_, i) => `<td><input class="need" aria-label="${esc(st.name)} יום ${WEEKDAYS[i]}" type="number" min="0" max="9" inputmode="numeric"
+      id="need-${i}-${st.id}" data-wd="${i}" data-st="${st.id}" value="${W.staffing.find(x => x.weekday === i && x.shift_type_id === st.id)?.needed || 0}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <button class="btn" id="saveneed">שמירה</button></section>
+  <section class="card" id="stypes"><h2>סוגי משמרות ושעות</h2>
     <div class="list">${W.shifts.map(st => `<div class="strow" data-id="${st.id}">
       <input id="stn-${st.id}" value="${esc(st.name)}" aria-label="שם המשמרת">
       <input id="sts-${st.id}" type="time" value="${st.start_time.slice(0, 5)}" aria-label="התחלה">
@@ -1152,12 +1210,24 @@ async function viewSchedule(view) {
       <button type="button" class="ghost danger" data-hide="${st.id}" title="הסרה">הסרה</button></div>`).join('')}
       <div class="strow" data-id="new"><input id="stn-new" placeholder="משמרת חדשה, למשל: צהריים" aria-label="שם משמרת חדשה">
         <input id="sts-new" type="time" aria-label="התחלה"><input id="ste-new" type="time" aria-label="סיום"><span></span></div></div>
-    <button class="btn" id="savest">שמירת המשמרות</button></details>
-  <details class="card"><summary><h2 style="display:inline">כמה עובדים צריך בכל משמרת</h2></summary>
-    <div class="tablewrap"><table class="grid7 needs"><thead><tr>${WEEKDAYS.map(w => `<th>${w}</th>`).join('')}</tr></thead>
-    <tbody>${W.shifts.map(st => `<tr class="nname"><td colspan="7">${esc(shiftLabel(st))}</td></tr><tr>${WEEKDAYS.map((_, i) => `<td><input class="need" aria-label="${esc(st.name)} יום ${WEEKDAYS[i]}" type="number" min="0" max="9" inputmode="numeric"
-      id="need-${i}-${st.id}" data-wd="${i}" data-st="${st.id}" value="${W.staffing.find(x => x.weekday === i && x.shift_type_id === st.id)?.needed || 0}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <button class="btn" id="saveneed">שמירה</button></details>`;
+    <button class="btn" id="savest">שמירת המשמרות</button></section>`;
+
+  view.innerHTML = `<div class="schedpage"><section class="schedhead">
+    <div class="row"><button class="ghost" id="wprev" aria-label="שבוע קודם">→</button>
+      <div style="text-align:center"><h2>${dayLabel(W.week).split(' ')[1]} – ${dayLabel(W.end).split(' ')[1]}</h2>
+        ${schedTab === 'avail' ? `<span class="chip ${notSub.length ? 'warnc' : 'ok'}">הגישו ${emps.length - notSub.length} מתוך ${emps.length}</span>` : `<span class="chip ${published ? 'ok' : 'warnc'}">${published ? 'פורסם ' + fmtTime(W.wk.published_at) : 'טיוטה, לא פורסם'}</span>`}</div>
+      <button class="ghost" id="wnext" aria-label="שבוע הבא">←</button></div>
+    <div class="stabs" role="tablist">${Object.entries(TABS).map(([k, t]) => `<button role="tab" data-stab="${k}" aria-selected="${k === schedTab}">${t}${k === 'plan' && pend ? `<b class="tabn">${pend}</b>` : ''}</button>`).join('')}</div></section>
+    ${{ plan, avail, hours, set: settings }[schedTab]()}</div>`;
+
+  view.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { schedTab = b.dataset.stab; paintSchedule(view, W, leavesP, swaps); view.querySelector('.schedhead').getBoundingClientRect().top <= 1 && scrollTo(0, view.offsetTop); });
+  view.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => document.getElementById('day-' + b.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  view.querySelectorAll('[data-remind]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const { error } = await sb.rpc('remind_avail', { p_user: b.dataset.remind, p_week: W.week });
+    if (error) { b.disabled = false; return toast(error.message); }
+    b.textContent = 'נשלחה ✓';
+  });
 
   const $ = id => document.getElementById(id);
   view.querySelectorAll('[data-week]').forEach(b => b.onclick = () => { schedWeek = b.dataset.week; viewSchedule(view); });
@@ -1182,13 +1252,13 @@ async function viewSchedule(view) {
     location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
   };
   $('wnext').onclick = () => { schedWeek = addDays(schedWeek, 7); viewSchedule(view); };
-  $('pub').onclick = async e => {
+  if ($('pub')) $('pub').onclick = async e => {
     e.target.disabled = true;
     const { error } = await sb.rpc('publish_week', { p_week: W.week });
     if (error) { e.target.disabled = false; return toast('הפרסום נכשל'); }
     toast('הסידור פורסם ונשלחה הודעה לכל העובדים'); viewSchedule(view);
   };
-  $('auto').onclick = async e => {
+  if ($('auto')) $('auto').onclick = async e => {
     const b = e.target;
     if (W.asg.length && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'ללחוץ שוב: השיבוץ הנוכחי יוחלף'; return; }
     b.disabled = true;
@@ -1198,24 +1268,19 @@ async function viewSchedule(view) {
     toast(error ? 'השיבוץ נכשל' : `הוצעו ${rows.length} שיבוצים. אפשר לערוך לפני הפרסום.`);
     viewSchedule(view);
   };
-  view.querySelector('.sched').onclick = async e => {
+  if (view.querySelector('.sched')) view.querySelector('.sched').onclick = async e => {
     const ed = e.target.closest('[data-edit]'), add = e.target.closest('.add');
     if (ed) return slotDialog(W, W.asg.find(a => a.id == ed.dataset.edit), () => viewSchedule(view));
     if (add) assignDialog(W, add.dataset.day, W.shifts.find(s => s.id == add.dataset.st), people, planned, () => viewSchedule(view));
   };
-  view.querySelectorAll('[data-leave]').forEach(b => b.onclick = async () => {
-    b.disabled = true;
-    const ok = b.dataset.ok === '1';
-    const { error } = await sb.from('leave_requests').update({ status: ok ? 'approved' : 'rejected' }).eq('id', b.dataset.leave);
-    toast(error ? 'הפעולה נכשלה' : ok ? 'אושר. הימים מסומנים בסידור כ"לא זמין"' : 'הבקשה נדחתה'); viewSchedule(view);
-  });
+  bindLeaves(view, () => viewSchedule(view));
   view.querySelectorAll('[data-swap]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     const { error } = await sb.rpc('decide_swap', { p_id: +b.dataset.swap, p_approve: b.dataset.ok === '1' });
     toast(error ? 'הפעולה נכשלה' : b.dataset.ok === '1' ? 'ההחלפה אושרה והסידור עודכן' : 'הבקשה נדחתה');
     viewSchedule(view);
   });
-  $('savest').onclick = async e => {
+  if ($('savest')) $('savest').onclick = async e => {
     e.target.disabled = true;
     const v = id => document.getElementById(id)?.value.trim();
     for (const st of W.shifts) {
@@ -1235,7 +1300,7 @@ async function viewSchedule(view) {
     await sb.from('shift_types').update({ active: false }).eq('id', b.dataset.hide);
     shiftsCache = null; toast('המשמרת הוסרה. שיבוצים קיימים נשמרים.'); viewSchedule(view);
   });
-  $('saveneed').onclick = async e => {
+  if ($('saveneed')) $('saveneed').onclick = async e => {
     e.target.disabled = true;
     const rows = [...view.querySelectorAll('.need')].map(i => ({ weekday: +i.dataset.wd, shift_type_id: +i.dataset.st, needed: Math.max(0, Math.min(9, +i.value || 0)) }));
     const { error } = await sb.from('staffing').upsert(rows);
@@ -1273,19 +1338,27 @@ const readHours = (d, st) => { const hs = d.querySelector('#hs').value, he = d.q
   return { start_time: custom ? hs : null, end_time: custom ? he : null, eff: { ...st, start_time: hs + ':00', end_time: he + ':00' } }; };
 
 function assignDialog(W, day, st, people, planned, done) {
-  const d = openDialog(`<div class="card">
+  const n = W.staffing.find(x => x.weekday === dowOf(day) && x.shift_type_id === st.id)?.needed || 0, left = n - W.asg.filter(a => a.day === day && a.shift_type_id === st.id).length;
+  const d = openDialog(`<div class="card sheetcard"><span class="grab"></span>
     <div class="row"><h2>${dayLabel(day)} · ${esc(st.name)}</h2><button type="button" class="ghost" data-close>סגירה</button></div>
-    ${hoursFields(st)}
+    <div class="row"><span class="muted">${hrsLabel(st)}</span>${left > 0 ? `<span class="chip bad">חסר ${left}</span>` : ''}</div>
+    <details><summary class="muted">שעות אחרות למשמרת הזו</summary>${hoursFields(st)}</details>
     <div class="list" id="alist"></div></div>`);
+  d.classList.add('sheet');
+  d.addEventListener('click', e => { if (e.target === d) d.close(); });
   const paint = () => {
-    const h = readHours(d, st);
-    d.querySelector('#alist').innerHTML = !h ? '<p class="err">שעת הסיום חייבת להיות אחרי ההתחלה</p>' : people.map(p => {
-      const av = availOf(W.avail.find(v => v.user_id === p.id && v.day === day), st);
+    const h = readHours(d, st), box = d.querySelector('#alist');
+    if (!h) return (box.innerHTML = '<p class="err">שעת הסיום חייבת להיות אחרי ההתחלה</p>');
+    const G = { free: [], unk: [], cant: [] };
+    for (const p of people) {
+      const v = W.avail.find(x => x.user_id === p.id && x.day === day), sub = W.subs.some(x => x.user_id === p.id), av = availOf(v || (sub ? { status: 'all' } : null), st);
       const clash = dayBusy(W, p.id, day).find(b => overlaps(b, h.eff));
-      return `<button class="item" data-uid="${p.id}" ${clash ? 'disabled' : ''}>
-        <span class="avatar">${esc(initials(p.full_name))}</span>
-        <span class="who"><b>${esc(p.full_name)}</b><span>${clash ? `כבר משובץ/ת ${hrsLabel(clash)}` : fmtH(planned[p.id] || 0) + ' שעות השבוע'}</span></span>
-        ${clash ? '' : `<span class="chip ${av.cls}">${av.label}</span>`}</button>`; }).join('');
+      G[clash || !av.ok ? 'cant' : av.unknown ? 'unk' : 'free'].push({ p, clash, why: clash ? `כבר משובץ/ת ${hrsLabel(clash)}` : av.ok ? (v?.status === 'partial' ? 'רק ' + availText(v, W.shifts) : av.unknown ? '' : 'פנוי/ה כל היום') : av.label });
+    }
+    const row = (k, { p, clash, why }) => `<div class="item ${k === 'cant' ? 'offp' : ''}" style="cursor:default"><span class="avatar">${esc(initials(p.full_name))}</span>
+      <span class="who"><b>${esc(p.full_name)}</b><span>${why ? why + ' · ' : ''}${fmtH(planned[p.id] || 0)} שעות השבוע</span></span>
+      ${clash ? '' : `<button class="${k === 'free' ? 'btn' : 'ghost'}" data-uid="${p.id}">${k === 'cant' ? 'בכל זאת' : 'שיבוץ'}</button>`}</div>`;
+    box.innerHTML = [['free', 'פנויים'], ['unk', 'לא הגישו אילוצים'], ['cant', 'לא יכולים']].map(([k, t]) => G[k].length ? `<h3 class="grp">${t}</h3>${G[k].sort((a, b) => (planned[a.p.id] || 0) - (planned[b.p.id] || 0)).map(x => row(k, x)).join('')}` : '').join('');
   };
   paint();
   d.querySelectorAll('#hs,#he').forEach(i => i.onchange = paint);
@@ -2482,10 +2555,23 @@ async function myHome(view) {
 // ================= ניווט חדש: "עוד" וכפתור ➕ =================
 let pendingScroll = null, unreadCount = 0;
 const goTo = (route, scrollId) => { pendingScroll = scrollId || null; if (currentRoute() === route) renderView(); else location.hash = route; };
+// מסך "ניהול": הכלים לפי נושא, עם מספר היכן שמחכה משהו
+function viewManage(view) {
+  const G = [['צוות', [['schedule', 'סידור', 'שיבוץ, אילוצים ופרסום'], ['attendance', 'נוכחות', 'כניסות ותיקונים'], ['employees', 'עובדים', 'הרשאות, סיסמאות וסניפים'], ['tasks', 'משימות', 'יצירה ומעקב']]],
+    ['משלוחים וסחורה', [['deliv', 'שליחים', 'מעקב ומזומן'], ['goods', 'רשימות סחורה', 'מהמחסן לסניף'], ['orders', 'הזמנות', 'ספקים וחוסרים']]],
+    ['בקרה', [['reports', 'דוחות', 'שעות, ביצוע וייצוא'], ['set', 'הגדרות משמרות', 'שעות וכמה עובדים צריך']]]];
+  view.innerHTML = `<h2 class="pagetitle">ניהול</h2>${G.map(([h, T]) => `<section class="mgroup"><h3>${h}</h3><div class="mtiles">${T.map(([r, t, sub]) => `<button class="mtile" data-m="${r}"><b>${t}</b><small>${sub}</small></button>`).join('')}</div></section>`).join('')}
+    <button class="ghost block" id="mlogout">יציאה מהחשבון</button>`;
+  view.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const r = b.dataset.m; schedTab = r === 'set' ? 'set' : 'plan'; goTo(r === 'set' ? 'schedule' : r); });
+  view.querySelector('#mlogout').onclick = () => sb.auth.signOut();
+  Promise.all([managerPending(), fetchTasks(todayIL()).catch(() => [])]).then(([P, T]) => {
+    const N = { schedule: P.gaps.reduce((t, g) => t + g.n, 0) + P.leaves.length + P.swaps, attendance: P.stale.length, deliv: P.late + P.nocour, goods: P.goods, tasks: T.filter(isLate).length };
+    for (const [r, n] of Object.entries(N)) if (n) view.querySelector(`[data-m="${r}"]`)?.insertAdjacentHTML('beforeend', `<em aria-label="${n} מחכים לטיפול">${n}</em>`);
+  });
+}
 function viewMore(view) {
-  const T = me.role === 'manager'
-    ? [['goods', '📋', 'סחורה מהמחסן', 'רשימות לליקוט'], ['orders', '🛒', 'הזמנות מספקים', 'ספקים וקטלוג'], ['employees', '👥', 'עובדים', 'הוספה, הרשאות, סניפים'],
-       ['reports', '📈', 'דוחות', 'שעות, ביצוע, ייצוא'], ['attendance', '🕒', 'נוכחות', 'עריכת כניסה ויציאה'], ['tasks', '✅', 'משימות', 'יצירה ומעקב'], ['schedule', '🗓️', 'סידור', 'שיבוץ ופרסום'], ['deliv', '🛵', 'מעקב שליחים', 'מפה, משלוחים, שיוך']]
+  if (me.role === 'manager') return viewManage(view);
+  const T = me.role === 'manager' ? []
     : me.role === 'courier' ? [['hist', '🕘', 'היסטוריה', ''], ['home:pushcard', '🔔', 'התראות', '']]
     : me.role === 'employee'
     ? [['report', '📣', 'דיווח', 'חוסר · תקלה · סחורה'], ['tasks', '✅', 'משימות', ''], ['shifts', '🗓️', 'משמרות', 'שעות ובקשות החלפה'],

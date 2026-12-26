@@ -604,3 +604,41 @@ details.card>*+*{margin-top:12px}
 .grid7.needs input{width:100%;min-width:0;padding:4px 0;height:46px}
 .grid7.needs .nname td,.grid7.needs .nname td:first-child{text-align:start;font-weight:700;border-bottom:0;padding-top:12px}
 .weekjump{display:block;min-height:44px;padding:4px 0;border:0;background:none;color:var(--brand-strong);font:inherit;font-size:.85rem;text-decoration:underline;text-align:start}
+/* ===== מסכי ניהול (סקיצה א׳, 26.12) ===== */
+.schedpage{display:flex;flex-direction:column;gap:12px;min-width:0}
+.schedhead{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px 0;box-shadow:0 2px 8px rgba(67,20,7,.07)}
+.schedhead h2{margin:0;font-size:1.15rem}
+.stabs{display:flex;margin-top:6px}
+.stabs button{flex:1;min-height:46px;border:0;border-bottom:3px solid transparent;background:none;font:inherit;font-weight:600;color:var(--muted);cursor:pointer;padding:0 2px}
+.stabs [aria-selected=true]{color:var(--brand-strong);border-color:var(--brand);font-weight:700}
+.tabn{background:var(--bad);color:#fff;border-radius:99px;font-size:.75rem;padding:1px 7px;margin-inline-start:4px}
+.chip.warnc{background:#FEF3C7;color:#92400E}
+.wkstrip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.wkstrip button{min-height:52px;min-width:0;padding:4px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface);font:inherit;font-size:.85rem;color:var(--ink);cursor:pointer}
+.wkstrip b{display:block;font-size:1.05rem}.wkstrip .o{background:#DCFCE7;border-color:#86EFAC;color:#14532D}.wkstrip .x{background:#FEE2E2;border-color:#FCA5A5;color:#991B1B}
+.sched{gap:12px}
+.sched .sday{display:block;padding:0;overflow:hidden;border:1px solid var(--line);scroll-margin-top:calc(env(safe-area-inset-top,0px) + 130px)}
+.sday h3{display:flex;align-items:center;justify-content:space-between;margin:0;padding:9px 12px;background:var(--brand-soft);font-size:1.02rem}
+.sday .srow{padding:8px 12px;border-top:1px solid var(--line);flex-wrap:nowrap;min-height:60px}
+.sday .sname{flex:0 0 92px;display:block}.sday .sname small{display:block;color:var(--muted);font-size:.82rem}
+.sday .slot{min-height:44px;font-size:.95rem;color:var(--brand-strong)}.sday .slot.x{color:var(--bad)}
+.sday .add{margin:0}.sday .add.need1{width:auto;padding:0 14px;border:2px dashed var(--bad);color:var(--bad);font-weight:700;font-size:.95rem}
+.sday .add.wide{width:auto;padding:0 12px;font-size:.88rem;border-color:var(--line);color:var(--muted)}
+.sday .srow.extra{flex-wrap:wrap;min-height:0}
+.schedbar{position:sticky;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 6px);z-index:5;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 -2px 12px rgba(67,20,7,.12)}
+.schedbar .btn{min-height:50px;padding:0 6px}
+@media (min-width:900px){.schedbar{bottom:12px}}
+.avdays{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;width:100%}
+.avdays span{min-width:0;min-height:50px;border-radius:9px;display:grid;place-content:center;text-align:center;font-size:.76rem;overflow-wrap:anywhere;line-height:1.2}
+.avdays b{font-size:.85rem}.avdays .ok{background:#DCFCE7;color:#14532D}.avdays .bad{background:#FEE2E2;color:#991B1B}.avdays .part{background:#FEF3C7;color:#92400E}.avdays .na{background:#F1ECE8;color:var(--muted)}
+.avlegend{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.grp{margin:10px 0 0;font-size:.95rem;color:var(--brand-strong)}.offp .who,.offp .avatar{opacity:.75}
+dialog.sheet{max-height:88dvh;overflow-y:auto}
+button.kpi{font:inherit;cursor:pointer;min-height:84px}
+.pagetitle{margin:0;font-size:1.3rem}
+.mgroup h3{margin:0 0 8px;font-size:1rem;color:var(--brand-strong)}
+.mtiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (min-width:700px){.mtiles{grid-template-columns:repeat(4,1fr)}}
+.mtile{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;min-height:88px;text-align:start;font:inherit;color:var(--ink);cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.mtile b{font-size:1.05rem;padding-inline-end:30px}.mtile small{color:var(--muted);font-size:.85rem}
+.mtile em{position:absolute;top:12px;inset-inline-end:12px;background:var(--bad);color:#fff;font-style:normal;font-weight:700;font-size:.82rem;border-radius:99px;min-width:26px;height:26px;padding:0 7px;display:grid;place-items:center}
