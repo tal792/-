@@ -1633,7 +1633,7 @@ function pushOnboarding() {
 }
 
 // ================= שלב 5: דוחות =================
-let rep = { mode: 'week', anchor: null };
+let rep = { mode: 'week', anchor: null, tab: 'staff' };
 const monthStartOf = d => d.slice(0, 8) + '01';
 const addMonths = (d, n) => { const x = new Date(d.slice(0, 8) + '01T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); };
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -1646,9 +1646,24 @@ function periodOf() {
   return { from, to, label: `${MONTHS[+from.slice(5, 7) - 1]} ${from.slice(0, 4)}` };
 }
 
+const repHead = (P, extra) => `<section class="card">
+    <div class="seg"><button class="${rep.tab === 'staff' ? 'on' : ''}" data-rtab="staff">צוות ומשימות</button><button class="${rep.tab === 'ship' ? 'on' : ''}" data-rtab="ship">משלוחים</button></div>
+    <div class="seg"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
+    <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
+    ${extra}</section>`;
+function bindRepHead(view) {
+  view.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { rep.tab = b.dataset.rtab; viewReports(view); });
+  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    rep.mode = b.dataset.mode; rep.anchor = rep.mode === 'week' ? weekStartOf(todayIL()) : monthStartOf(todayIL()); viewReports(view);
+  });
+  const step = n => { rep.anchor = rep.mode === 'week' ? addDays(rep.anchor, 7 * n) : addMonths(rep.anchor, n); viewReports(view); };
+  view.querySelector('#rprev').onclick = () => step(-1);
+  view.querySelector('#rnext').onclick = () => step(1);
+}
 async function viewReports(view) {
   rep.anchor ||= weekStartOf(todayIL());
   const P = periodOf();
+  if (rep.tab === 'ship') return viewShipReport(view, P);
   view.innerHTML = '<section class="card"><p class="muted">מכין דוח…</p></section>';
   const fromTs = ilMidnight(P.from).toISOString(), toTs = ilMidnight(addDays(P.to, 1)).toISOString();
   const [map, { data: tasks }, { data: att }, { data: reps }] = await Promise.all([
@@ -1657,7 +1672,7 @@ async function viewReports(view) {
     sb.from('attendance').select('user_id, clock_in, clock_out, branch_id').gte('clock_in', fromTs).lt('clock_in', toTs),
     sb.from('reports').select('kind, created_by, status').gte('created_at', fromTs).lt('created_at', toTs),
   ]);
-  if (currentRoute() !== 'reports') return;
+  if (currentRoute() !== 'reports' || rep.tab !== 'staff') return;
   const T = tasks || [], A = att || [], R = reps || [];
   const done = T.filter(t => t.status === 'done'), late = T.filter(isLateTask);
   const pct = T.length ? Math.round(done.length / T.length * 100) : 0;
@@ -1673,22 +1688,9 @@ async function viewReports(view) {
   const kinds = Object.entries(KINDS).map(([k, [i, l]]) => ({ i, l, n: R.filter(r => r.kind === k).length }));
   const maxDay = Math.max(1, ...byDay.map(x => x.n));
 
-  const [{ data: DJ }, { data: DD }] = await Promise.all([sb.from('delivery_jobs').select('courier_id,status,packages').gte('ready_at', fromTs).lt('ready_at', toTs),
-    sb.from('delivery_jobs').select('courier_id,packages').eq('status', 'delivered').gte('delivered_at', fromTs).lt('delivered_at', toTs)]);
-  const dj = DJ || [], sumP = L => L.reduce((t, j) => t + (j.packages || 0), 0), dDone = DD || [], dFail = dj.filter(j => j.status === 'failed');
-  // התחשבנות עם שליח: לפי תאריך המסירה בפועל וחבילות שנמסרו
-  const dCour = [...new Set(dDone.map(j => j.courier_id))].map(id => { const md = dDone.filter(j => j.courier_id === id);
-    return `<tr><td>${esc(map[id]?.full_name || '—')}</td><td>${md.length}</td><td>${sumP(md)}</td></tr>`; }).join('');
   view.innerHTML = `
-    <section class="card"><h3>🛵 משלוחים וחבילות</h3><p class="muted" style="margin:0;font-size:.85rem">"הוכנו" לפי תאריך הכנה; "נמסרו" והטבלה לפי תאריך המסירה בפועל (בסיס להתחשבנות עם השליח). משלוח = הזמנה; חבילות = יחידות פיזיות.</p>
-      <p style="margin:0">הוכנו: <b>${dj.length}</b> משלוחים · <b>${sumP(dj)}</b> חבילות · נמסרו: <b>${dDone.length}</b> משלוחים · <b>${sumP(dDone)}</b> חבילות · לא נמסרו: <b>${dFail.length}</b></p>
-      ${dCour ? `<div class="tablewrap"><table><tr><th>שליח</th><th>משלוחים שנמסרו</th><th>חבילות שנמסרו</th></tr>${dCour}</table></div>` : ''}</section>
-  <section class="card">
-    <div class="seg" role="tablist"><button class="${rep.mode === 'week' ? 'on' : ''}" data-mode="week">שבועי</button><button class="${rep.mode === 'month' ? 'on' : ''}" data-mode="month">חודשי</button></div>
-    <div class="row"><button class="ghost" id="rprev" aria-label="תקופה קודמת">→</button><h2>${P.label}</h2><button class="ghost" id="rnext" aria-label="תקופה הבאה">←</button></div>
-    <button class="btn sun" id="csv">⬇️ ייצוא שעות לאקסל</button>
-    <button class="btn ghost" id="attprint">🖨️ דף נוכחות להדפסה / PDF</button>
-  </section>
+  ${repHead(P, `<button class="btn sun" id="csv">⬇️ ייצוא שעות לאקסל</button>
+    <button class="btn ghost" id="attprint">🖨️ דף נוכחות להדפסה / PDF</button>`)}
   <section class="kpis kpis4">
     <div class="kpi"><b>${pct}%</b><span>ביצוע משימות (${done.length}/${T.length})</span></div>
     <div class="kpi"><b class="${late.length ? 't-bad' : ''}">${late.length}</b><span>משימות באיחור</span></div>
@@ -1711,15 +1713,93 @@ async function viewReports(view) {
   <section class="card" id="bkcard"><h2>💾 גיבויים</h2><p class="muted" style="margin:0">טוען…</p></section>`;
   renderBackups(view.querySelector('#bkcard'));
 
-  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
-    rep.mode = b.dataset.mode; rep.anchor = rep.mode === 'week' ? weekStartOf(todayIL()) : monthStartOf(todayIL()); viewReports(view);
-  });
-  const step = n => { rep.anchor = rep.mode === 'week' ? addDays(rep.anchor, 7 * n) : addMonths(rep.anchor, n); viewReports(view); };
-  view.querySelector('#rprev').onclick = () => step(-1);
-  view.querySelector('#rnext').onclick = () => step(1);
+  bindRepHead(view);
   view.querySelector('#csv').onclick = () => exportHours(P, A, map, rows);
   view.querySelector('#attprint').onclick = () => attendancePick(P, A, map, rows);
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => historyDialog(map[b.dataset.hist]));
+}
+
+// ---------- דוח משלוחים ----------
+// מביא את כל השורות גם מעל 1,000 (מגבלת השרת לבקשה)
+async function allRows(make) {
+  const out = [];
+  for (let i = 0; ; i += 1000) { const { data, error } = await make().order('id').range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; }
+}
+async function viewShipReport(view, P) {
+  view.innerHTML = repHead(P, '') + '<section class="card"><div class="skel"></div><div class="skel short"></div></section>'; bindRepHead(view);
+  // חלון רחב ביום לכל צד, והסינון המדויק לפי התאריך בישראל
+  const a = addDays(P.from, -1) + 'T00:00:00Z', b = addDays(P.to, 2) + 'T00:00:00Z', key = P.from + P.to, rng = c => `and(${c}.gte.${a},${c}.lt.${b})`;
+  const inP = ts => { if (!ts) return false; const d = todayIL(new Date(ts)); return d >= P.from && d <= P.to; };
+  let raw, jobs, ev, openS, tasks, map, br;
+  try {
+    [raw, jobs, ev, openS, tasks, map, br] = await Promise.all([
+      allRows(() => sb.from('shipments').select('id,branch_id,created_by,created_at,claimed_by,claimed_at,done_by,done_at,status,external,customer_name,city,packages,delivery_date,invoice_no,cash_due,correction_of').or(`${rng('created_at')},${rng('done_at')}`)),
+      allRows(() => sb.from('delivery_jobs').select('id,shipment_id,courier_id,status,customer_name,city,packages,ready_at,delivered_at,delivery_date,cash_collected').or(`${rng('ready_at')},${rng('delivered_at')},and(delivery_date.gte.${P.from},delivery_date.lte.${P.to})`)),
+      allRows(() => sb.from('delivery_events').select('id,job_id,reason,note,server_at,actor').eq('event_type', 'failed').gte('server_at', a).lt('server_at', b)),
+      allRows(() => sb.from('shipments').select('id,created_at,status,customer_name,branch_id').in('status', ['pending', 'preparing'])),
+      allRows(() => sb.from('shipment_tasks').select('id,shipment_id,body').is('done_at', null)),
+      names(), branches()]);
+  } catch (e) { if (view.isConnected) view.querySelector('.skel').parentElement.innerHTML = '<p class="err">לא הצלחנו לטעון את הדוח. נסו שוב.</p>'; return; }
+  if (currentRoute() !== 'reports' || rep.tab !== 'ship' || !view.isConnected || key !== periodOf().from + periodOf().to) return;
+
+  const mins = (x, y) => (new Date(y) - new Date(x)) / 60000, avg = L => L.length ? L.reduce((t, x) => t + x, 0) / L.length : null;
+  const med = L => { if (!L.length) return null; const z = [...L].sort((x, y) => x - y), m = z.length >> 1; return z.length % 2 ? z[m] : (z[m - 1] + z[m]) / 2; };
+  const dur = v => v == null ? '–' : v >= 2880 ? fmtH(v / 1440) + ' ימים' : fmtDur(v), group = (L, k) => { const o = new Map(); for (const x of L) { const g = k(x); o.has(g) ? o.get(g).push(x) : o.set(g, [x]); } return [...o].sort((x, y) => y[1].length - x[1].length); };
+  const SH = raw.filter(s => !s.correction_of), sent = SH.filter(s => inP(s.created_at)), prep = SH.filter(s => s.status === 'ready' && inP(s.done_at));
+  const deliv = jobs.filter(j => j.status === 'delivered' && inP(j.delivered_at)), jobById = Object.fromEntries(jobs.map(j => [j.id, j]));
+  const fails = ev.filter(e => inP(e.server_at)).sort((x, y) => y.server_at.localeCompare(x.server_at));
+  const missing = [...new Set(fails.map(f => f.job_id))].filter(id => !jobById[id]);
+  if (missing.length) for (const j of (await sb.from('delivery_jobs').select('id,shipment_id,courier_id,status,customer_name,city').in('id', missing)).data || []) jobById[j.id] = j;
+  if (currentRoute() !== 'reports' || rep.tab !== 'ship' || !view.isConnected) return;
+  const lateJ = jobs.filter(j => j.delivery_date >= P.from && j.delivery_date <= P.to && (jobLate(j) || (j.status === 'delivered' && todayIL(new Date(j.delivered_at)) > j.delivery_date)));
+  const total = prep.map(s => mins(s.created_at, s.done_at)), toCust = deliv.filter(j => j.ready_at).map(j => mins(j.ready_at, j.delivered_at)), pk = L => L.reduce((t, x) => t + (x.packages || 0), 0);
+  const waiting = openS.filter(s => mins(s.created_at, new Date()) > 120).sort((x, y) => x.created_at.localeCompare(y.created_at));
+  const taskOf = group(tasks, t => t.shipment_id), ext = sent.filter(s => s.external).length;
+  const bn = id => br.find(x => x.id === id)?.name || 'בלי סניף', nm = id => id ? nameOf(map, id) : '–', cust = s => esc(s?.customer_name || 'משלוח בלי שם');
+  const table = (heads, rows) => `<div class="tablewrap"><table class="grid7 whours"><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const none = t => `<p class="muted" style="margin:0">${t}</p>`;
+  const bars = (vals, labels, title) => { const mx = Math.max(1, ...vals); return `<div class="bars nbars" style="--cols:${vals.length}" role="img" aria-label="${title}: ${vals.map((v, i) => labels[i] + ' ' + v).join(', ')}">${vals.map((v, i) => `<div class="bar-col"><div class="bar-track">${v ? `<b style="bottom:${v / mx * 82}%">${v}</b><i class="b-done" style="height:${v / mx * 82}%"></i>` : ''}</div><small>${labels[i]}</small></div>`).join('')}</div>`; };
+  const hourOf = ts => +new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', timeZone: 'Asia/Jerusalem' }).slice(0, 2), hrs = sent.map(s => hourOf(s.created_at));
+  const h0 = Math.min(8, ...hrs), h1 = Math.max(19, ...hrs), H = [...Array(h1 - h0 + 1)].map((_, i) => h0 + i);
+  const cour = [...new Set([...deliv.map(j => j.courier_id), ...fails.map(f => jobById[f.job_id]?.courier_id)])].filter(Boolean).map(id => {
+    const d = deliv.filter(j => j.courier_id === id), okIds = new Set(d.map(j => j.id)), f = new Set(fails.filter(x => jobById[x.job_id]?.courier_id === id && !okIds.has(x.job_id)).map(x => x.job_id)).size;
+    return { id, d, f, t: avg(d.filter(j => j.ready_at).map(j => mins(j.ready_at, j.delivered_at))) }; }).sort((x, y) => y.d.length - x.d.length);
+  const reasons = group(fails, f => f.reason || 'בלי סיבה');
+  const item = (t, sub, act, id) => `<button class="item" ${act}="${id}"><span class="who"><b>${t}</b><span>${sub}</span></span><span aria-hidden="true">←</span></button>`;
+  const more = (L, n) => L.length > n ? `<p class="muted" style="margin:0">ועוד ${L.length - n}…</p>` : '';
+
+  view.innerHTML = `${repHead(P, '<button class="btn sun" id="shcsv">ייצוא משלוחים לאקסל</button>')}
+  <section class="kpis">
+    <div class="kpi"><b>${sent.length}</b><span>נשלחו למחסן</span></div><div class="kpi"><b>${prep.length}</b><span>הוכנו${pk(prep) ? ` · ${pk(prep)} חבילות` : ''}</span></div><div class="kpi"><b>${deliv.length}</b><span>נמסרו${pk(deliv) ? ` · ${pk(deliv)} חבילות` : ''}</span></div></section>
+  <section class="kpis kpis4">
+    <div class="kpi"><b class="kt">${dur(avg(total))}</b><span>ממוצע משליחה עד "הוכן"${total.length ? ` · אמצעי: ${dur(med(total))}` : ''}</span></div>
+    <div class="kpi"><b class="kt">${dur(avg(toCust))}</b><span>ממוצע מ"הוכן" עד "נמסר"</span></div>
+    <div class="kpi"><b class="${lateJ.length ? 't-bad' : ''}">${lateJ.length}</b><span>באיחור (לפי יום האספקה)</span></div>
+    <div class="kpi"><b class="${fails.length ? 't-bad' : ''}">${fails.length}</b><span>דיווחי "לא נמסר"</span></div></section>
+  <p class="muted" style="margin:0;font-size:.85rem">הזמנים כוללים לילות וימים סגורים. "אמצעי" = חצי מהמשלוחים היו מהירים ממנו, ולכן הוא פחות מושפע ממשלוח חריג. רשומות תיקון לא נספרות.</p>
+  <section class="card"><h2>דורש טיפול עכשיו</h2><div class="list">
+    ${waiting.slice(0, 8).map(s => item(cust(s), `${s.status === 'pending' ? 'ממתין להכנה' : 'בהכנה'} כבר ${dur(mins(s.created_at, new Date()))} · ${esc(bn(s.branch_id))}`, 'data-rs', s.id)).join('')}${more(waiting, 8)}
+    ${taskOf.slice(0, 8).map(([id, L]) => item(L.length === 1 ? 'הערה שלא סומנה' : `${L.length} הערות שלא סומנו`, esc(L.map(t => t.body).join(' · ')), 'data-rs', id)).join('')}${more(taskOf, 8)}
+    ${waiting.length || taskOf.length ? '' : '<p class="att ok">✓ אין משלוחים שממתינים מעל שעתיים ואין הערות פתוחות</p>'}</div></section>
+  <section class="card"><h2>מתי נשלחים משלוחים</h2>${sent.length ? `<h3 class="grp">לפי יום</h3>${bars(WEEKDAYS.map((_, i) => sent.filter(s => dowOf(todayIL(new Date(s.created_at))) === i).length), WEEKDAYS, 'לפי יום')}
+    <h3 class="grp">לפי שעה</h3>${bars(H.map(h => hrs.filter(x => x === h).length), H, 'לפי שעה')}` : none('לא נשלחו משלוחים בתקופה הזו')}</section>
+  <section class="card"><h2>לפי סניף</h2>${sent.length ? table(['סניף', 'נשלחו', 'רגילים', 'חיצוניים'], group(sent, s => s.branch_id).map(([id, L]) => [esc(bn(id)), L.length, L.filter(s => !s.external).length, L.filter(s => s.external).length])) + `<p class="muted" style="margin:0">סה״כ: ${sent.length - ext} רגילים · ${ext} חיצוניים</p>` : none('אין נתונים')}</section>
+  <section class="card"><h2>מי שלח</h2>${sent.length ? table(['עובד', 'משלוחים'], group(sent, s => s.created_by).map(([id, L]) => [esc(nm(id)), L.length])) : none('אין נתונים')}</section>
+  <section class="card"><h2>מי הכין במחסן</h2>${prep.length ? table(['עובד', 'הוכנו', 'זמן הכנה ממוצע'], group(prep, s => s.done_by).map(([id, L]) => [esc(nm(id)), L.length, dur(avg(L.filter(s => s.claimed_at).map(s => mins(s.claimed_at, s.done_at))))])) + none('זמן הכנה = מ"אני מכין" ועד "הוכן". אם לוחצים על שניהם יחד בסוף, הוא יוצא קצר מדי.') : none('אין נתונים')}</section>
+  <section class="card"><h2>שליחים</h2>${cour.length ? table(['שליח', 'נמסרו', 'חבילות', 'זמן ממוצע', 'הצלחה'], cour.map(c => [esc(nm(c.id)), c.d.length, pk(c.d), dur(c.t), Math.round(c.d.length / (c.d.length + c.f) * 100) + '%'])) + none('לפי תאריך המסירה בפועל, בסיס להתחשבנות עם השליח.') : none('השליחים לא סימנו מסירות בתקופה הזו')}</section>
+  <section class="card"><h2>לא נמסרו</h2>${fails.length ? `<p style="margin:0">${reasons.map(([r, L]) => `${esc(r)}: <b>${L.length}</b>`).join(' · ')}</p><div class="list">${fails.slice(0, 10).map(f => { const j = jobById[f.job_id]; return item(cust(j), `${esc(f.reason || 'בלי סיבה')}${f.note ? ' – ' + esc(f.note) : ''} · ${esc(nm(j?.courier_id))} · ${fmtTime(f.server_at)}${j?.status === 'delivered' ? ' · נמסר אחר כך' : ''}`, 'data-rj', f.job_id); }).join('')}</div>${more(fails, 10)}` : none('אין דיווחי "לא נמסר" בתקופה הזו')}</section>
+  ${lateJ.length ? `<section class="card"><h2>באיחור</h2><div class="list">${lateJ.slice(0, 10).map(j => item(cust(j), `אספקה ${dayLabel(j.delivery_date)} · ${j.status === 'delivered' ? 'נמסר ' + fmtTime(j.delivered_at) : 'עוד לא נמסר'} · ${esc(nm(j.courier_id))}`, 'data-rj', j.id)).join('')}</div>${more(lateJ, 10)}</section>` : ''}`;
+  bindRepHead(view);
+  view.querySelectorAll('[data-rs]').forEach(x => x.onclick = () => openShip(+x.dataset.rs));
+  view.querySelectorAll('[data-rj]').forEach(x => x.onclick = () => openJob(+x.dataset.rj));
+  view.querySelector('#shcsv').onclick = () => {
+    const jobOf = Object.fromEntries(jobs.map(j => [j.shipment_id, j])), JS = { ready: 'מוכן, לא נמסר', delivered: 'נמסר', failed: 'לא נמסר', cancelled: 'בוטל' }, L = SH.filter(s => inP(s.created_at) || inP(s.done_at)).sort((x, y) => x.created_at.localeCompare(y.created_at));
+    // = + - @ בתחילת תא: אקסל היה מריץ אותם כנוסחה
+    const q = v => { v = String(v ?? ''); return `"${(/^[=+\-@]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`; }, t = x => x ? new Date(x).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '';
+    if (!L.length) return toast('אין משלוחים בתקופה הזו');
+    saveCsv([['לקוח', 'יישוב', 'חשבונית', 'סניף', 'סוג', 'סטטוס הכנה', 'נשלח', 'מי שלח', 'הוכן', 'מי הכין', 'חבילות', 'יום אספקה', 'שליח', 'מסירה', 'נמסר בתאריך', 'לגבות', 'נגבה'], ...L.map(s => { const j = jobOf[s.id];
+      return [s.customer_name, s.city, s.invoice_no, bn(s.branch_id), s.external ? 'חיצוני' : 'רגיל', { pending: 'ממתין', preparing: 'בהכנה', ready: 'הוכן' }[s.status], t(s.created_at), nm(s.created_by), t(s.done_at), s.done_by ? nm(s.done_by) : '', s.packages, s.delivery_date, j?.courier_id ? nm(j.courier_id) : '', s.external ? '' : j ? JS[j.status] || 'בדרך' : '', t(j?.delivered_at), s.cash_due, j?.cash_collected]; })].map(r => r.map(q).join(',')), `משלוחים ${P.label}`);
+  };
 }
 
 // גיבוי אוטומטי כל שבת בלילה (8 אחרונים נשמרים). מנהל יכול להוריד או לגבות עכשיו.
@@ -1825,8 +1905,11 @@ async function exportHours(P, A, map, rows) {
   });
   lines.push('', ['סיכום', '', '', '', 'משמרות', 'סה"כ שעות'].map(q).join(','));
   rows.filter(r => r.shifts).forEach(r => lines.push([r.p.full_name, '', '', '', r.shifts, r.hrs.toFixed(2)].map(q).join(',')));
+  return saveCsv(lines, `שעות ${P.label}`);
+}
+async function saveCsv(lines, title) {
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const name = `שעות ${P.label.replace(/[\\/:*?"<>|]/g, '-')}.csv`;
+  const name = `${title.replace(/[\\/:*?"<>|]/g, '-')}.csv`;
   try {
     const file = new File([blob], name, { type: 'text/csv' });
     if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], title: name });

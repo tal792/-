@@ -642,3 +642,6 @@ button.kpi{font:inherit;cursor:pointer;min-height:84px}
 .mtile{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;min-height:88px;text-align:start;font:inherit;color:var(--ink);cursor:pointer;display:flex;flex-direction:column;gap:2px}
 .mtile b{font-size:1.05rem;padding-inline-end:30px}.mtile small{color:var(--muted);font-size:.85rem}
 .mtile em{position:absolute;top:12px;inset-inline-end:12px;background:var(--bad);color:#fff;font-style:normal;font-weight:700;font-size:.82rem;border-radius:99px;min-width:26px;height:26px;padding:0 7px;display:grid;place-items:center}
+/* ----- דוח משלוחים ----- */
+.kpi b.kt{font-size:1.2rem}
+.nbars{height:120px}.nbars .bar-track b{position:absolute;inset-inline:0;text-align:center;font-size:.78rem;line-height:1.3}
