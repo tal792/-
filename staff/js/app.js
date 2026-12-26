@@ -1,4 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+import { buildMatcher, itemKind } from './match.js';
 
 const cfg = window.FEEDBACK_CONFIG || {};
 const $app = document.getElementById('app');
@@ -63,7 +64,7 @@ const ROUTES = {
   manager: [
     ['home', '📊', 'לוח בקרה'], ['schedule', '🗓️', 'סידור'], ['tasks', '✅', 'משימות'],
     ['goods', '📋', 'סחורה'], ['employees', '👥', 'עובדים'], ['reports', '📈', 'דוחות'],
-    ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['deliv', '🛵', 'שליחים'], ['djob', '📦', 'משלוח'], ['returns', '↩️', 'החזרות'], ['more', '☰', 'ניהול'],
+    ['pmatch', '🏷️', 'זיהוי מוצרים'], ['orders', '🛒', 'הזמנות'], ['attendance', '🕒', 'נוכחות'], ['pick', '📋', 'ליקוט'], ['ship', '📦', 'משלוחים'], ['shipnew', '📦', 'משלוח חדש'], ['shipview', '📦', 'משלוח'], ['chat', '💬', 'צ׳אט'], ['chatroom', '💬', 'שיחה'], ['chatinfo', '💬', 'פרטי קבוצה'], ['deliv', '🛵', 'שליחים'], ['djob', '📦', 'משלוח'], ['returns', '↩️', 'החזרות'], ['more', '☰', 'ניהול'],
   ],
   // עובד: רק צ׳אט, משימות, משמרות (+אילוצים, חופש), דיווח והתראות. כל השאר – מנהל/אחראי משמרת
   employee: [
@@ -195,6 +196,7 @@ function routeTo(route, view) {
   if (route === 'djob') return viewJob(view);
   if (route === 'deliv') return viewDeliv(view);
   if (route === 'returns') return viewReturns(view);
+  if (route === 'pmatch') return viewMatch(view);
   if (route === 'home') return viewHome(view);
   if (route === 'employees') return viewEmployees(view);
   if (route === 'tasks') return canTasks() ? viewManagerTasks(view) : viewMyTasks(view);
@@ -1029,7 +1031,7 @@ let liveTimer = null;
 function startLive() {
   sb.removeAllChannels();
   const ch = sb.channel('live');
-  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests', 'shipments', 'shipment_tasks', 'chat_messages', 'chat_members', 'delivery_jobs', 'courier_location', 'cash_counts', 'returns'].forEach(table =>
+  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests', 'shipments', 'shipment_tasks', 'shipment_items', 'chat_messages', 'chat_members', 'delivery_jobs', 'courier_location', 'cash_counts', 'returns'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
   ch.subscribe();
   // נוכחות בזמן אמת: מי פתח את האפליקציה עכשיו
@@ -2703,14 +2705,14 @@ const goTo = (route, scrollId) => { pendingScroll = scrollId || null; if (curren
 // מסך "ניהול": הכלים לפי נושא, עם מספר היכן שמחכה משהו
 function viewManage(view) {
   const G = [['צוות', [['schedule', 'סידור', 'שיבוץ, אילוצים ופרסום'], ['attendance', 'נוכחות', 'כניסות ותיקונים'], ['employees', 'עובדים', 'הרשאות, סיסמאות וסניפים'], ['tasks', 'משימות', 'יצירה ומעקב']]],
-    ['משלוחים וסחורה', [['deliv', 'שליחים', 'מעקב ומזומן'], ['returns', 'החזרות', 'איסוף מלקוחות וזיכויים'], ['goods', 'רשימות סחורה', 'מהמחסן לסניף'], ['orders', 'הזמנות', 'ספקים וחוסרים']]],
+    ['משלוחים וסחורה', [['deliv', 'שליחים', 'מעקב ומזומן'], ['returns', 'החזרות', 'איסוף מלקוחות וזיכויים'], ['goods', 'רשימות סחורה', 'מהמחסן לסניף'], ['orders', 'הזמנות', 'ספקים וחוסרים'], ['pmatch', 'זיהוי מוצרים', 'שמות מהחשבוניות']]],
     ['בקרה', [['reports', 'דוחות', 'שעות, ביצוע וייצוא'], ['set', 'הגדרות משמרות', 'שעות וכמה עובדים צריך']]]];
   view.innerHTML = `<h2 class="pagetitle">ניהול</h2>${G.map(([h, T]) => `<section class="mgroup"><h3>${h}</h3><div class="mtiles">${T.map(([r, t, sub]) => `<button class="mtile" data-m="${r}"><b>${t}</b><small>${sub}</small></button>`).join('')}</div></section>`).join('')}
     <button class="ghost block" id="mlogout">יציאה מהחשבון</button>`;
   view.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const r = b.dataset.m; schedTab = r === 'set' ? 'set' : 'plan'; goTo(r === 'set' ? 'schedule' : r); });
   view.querySelector('#mlogout').onclick = () => sb.auth.signOut();
-  Promise.all([managerPending(), fetchTasks(todayIL()).catch(() => [])]).then(([P, T]) => {
-    const N = { schedule: P.gaps.reduce((t, g) => t + g.n, 0) + P.leaves.length + P.swaps, attendance: P.stale.length, deliv: P.late + P.nocour, returns: P.retExc + P.retCredit, goods: P.goods, tasks: T.filter(isLate).length };
+  Promise.all([managerPending(), fetchTasks(todayIL()).catch(() => []), sb.from('product_aliases').select('id', { count: 'exact', head: true }).eq('state', 'missing')]).then(([P, T, M]) => {
+    const N = { pmatch: M.count || 0, schedule: P.gaps.reduce((t, g) => t + g.n, 0) + P.leaves.length + P.swaps, attendance: P.stale.length, deliv: P.late + P.nocour, returns: P.retExc + P.retCredit, goods: P.goods, tasks: T.filter(isLate).length };
     for (const [r, n] of Object.entries(N)) if (n) view.querySelector(`[data-m="${r}"]`)?.insertAdjacentHTML('beforeend', `<em aria-label="${n} מחכים לטיפול">${n}</em>`);
   });
 }
@@ -2909,15 +2911,35 @@ async function fixPlace(lines, more) {
 // השם תמיד מודפס בשורה שמתחת ל"לכבוד:" – מוצאים את המילה, חותכים את השורה שמתחתיה ומגדילים, וקוראים רק אותה
 const cleanName = t => { const w = (t.match(/[\u05d0-\u05ea]+["'׳״]?[\u05d0-\u05ea]*/g) || []).filter((x, i, A) => x.length >= 2 && x !== A[i - 1] && !OCR_STOP.has(x)); return w.slice(0, 3).join(' '); };
 let ocrDigits = null;
+// מוצא את הפתק בתמונה: האזור הבהיר והחסר צבע. אם לא ברור – כל התמונה
+function paperBox(img) {
+  const full = { x: 0, y: 0, w: img.width, h: img.height };
+  try {
+    const k = 160 / Math.max(img.width, img.height), w = Math.round(img.width * k), h = Math.round(img.height * k), c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data, on = new Uint8Array(w * h), L = [];
+    for (let i = 0; i < w * h; i++) L.push(Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]));
+    const top = [...L].sort((a, b) => b - a)[Math.floor(L.length * .05)], th = top * .72;
+    for (let i = 0; i < w * h; i++) on[i] = L[i] >= th && Math.max(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) - L[i] < 45 ? 1 : 0;
+    const seen = new Uint8Array(w * h); let best = null;  // הגוש הרציף הגדול ביותר
+    for (let i = 0; i < w * h; i++) { if (!on[i] || seen[i]) continue; const q = [i]; seen[i] = 1; let n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+      while (q.length) { const j = q.pop(), a = j % w, b = (j - a) / w; n++; x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b);
+        for (const [e, f] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]]) { const z = f * w + e; if (e >= 0 && e < w && f >= 0 && f < h && on[z] && !seen[z]) { seen[z] = 1; q.push(z); } } }
+      if (!best || n > best.n) best = { n, x0, x1, y0, y1 }; }
+    if (!best) return full;
+    const bw = best.x1 - best.x0 + 1, bh = best.y1 - best.y0 + 1; if (best.n < .08 * w * h || best.n < .45 * bw * bh) return full;
+    const px = Math.max(3, bw * .06), py = Math.max(3, bh * .04), X = Math.max(0, best.x0 - px) / k, Y = Math.max(0, best.y0 - py) / k;
+    return { x: X, y: Y, w: Math.min(img.width - X, (bw + 2 * px) / k), h: Math.min(img.height - Y, (bh + 2 * py) / k) };
+  } catch { return full; }
+}
 // קריאה חכמה בשרת (מודל ראייה) – אם הוגדר מפתח; אחרת/בכישלון → Tesseract בטלפון
 async function ocrSmart(file) {
   try {
-    const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const img = await createImageBitmap(file), b = paperBox(img), k = Math.min(1, 2300 / Math.max(b.w, b.h));  // רק הפתק, בלי השולחן: השורות הקטנות נקראות טוב יותר
+    const c = document.createElement('canvas'); c.width = b.w * k; c.height = b.h * k; c.getContext('2d').drawImage(img, b.x, b.y, b.w, b.h, 0, 0, c.width, c.height);
     const image = c.toDataURL('image/jpeg', 0.85).split(',')[1];
     const { data, error } = await sb.functions.invoke('ocr-receipt', { body: { image } });
     if (error || !data || data.error) return null;
-    return { name: data.name, phone: data.phone, address: data.street, city: data.city, routing: data.routing, delivery_date: data.delivery_date, cash_due: +data.cash_due || 0, smart: true };
+    return { name: data.name, phone: data.phone, address: data.street, city: data.city, routing: data.routing, delivery_date: data.delivery_date, cash_due: +data.cash_due || 0, items: data.items || [], smart: true };
   } catch { return null; }
 }
 async function ocrCustomer(file) {
@@ -3107,7 +3129,7 @@ async function viewShipNew(view) {
   const corr = shipCorrection; shipCorrection = null;
   const [br, { data: open }] = await Promise.all([branches(), sb.from('attendance').select('branch_id').eq('user_id', me.id).is('clock_out', null).maybeSingle()]);
   if (currentRoute() !== 'shipnew') return;
-  const files = [];
+  const files = []; let reading = null;  // המוצרים מהפתק: נשמרים ברקע אחרי השליחה, בלי שהעובדת מחכה
   const defBranch = corr?.branch_id || open?.branch_id || br[0]?.id;
   view.innerHTML = `<form class="card shipform" id="sf">
     <div class="row"><h2>${corr ? `🔁 רשומת תיקון למשלוח #${corr.id}` : '📦 משלוח חדש למחסן'}</h2><button type="button" class="ghost" id="sfback">→ חזרה</button></div>
@@ -3137,7 +3159,7 @@ async function viewShipNew(view) {
   const paintShots = () => {
     q('sshots').innerHTML = files.map((f, i) => `<span class="shot"><img src="${f.url}" alt=""><button type="button" data-rmf="${i}" aria-label="הסרה">✕</button></span>`).join('')
       + '<label class="shot add" for="sfile">📷<span>' + (files.length ? 'עוד תמונה' : 'צילום / גלריה') + '</span></label>';
-    q('sshots').querySelectorAll('[data-rmf]').forEach(b => b.onclick = () => { files.splice(+b.dataset.rmf, 1); paintShots(); });
+    q('sshots').querySelectorAll('[data-rmf]').forEach(b => b.onclick = () => { if (b.dataset.rmf === '0') reading = null; files.splice(+b.dataset.rmf, 1); paintShots(); });
   };
   const keep = {};  // סימון וביטול "חיצוני" לא מוחק טלפון וכתובת
   const paintDel = () => { const ext = q('sext').checked; for (const id of ['sphone', 'scity', 'saddr']) if (q(id)) keep[id] = q(id).value;
@@ -3164,17 +3186,18 @@ async function viewShipNew(view) {
     for (const f of e.target.files) files.push({ f, url: URL.createObjectURL(f) }); e.target.value = ''; paintShots();
     if (first && files.length && ['scust', 'sphone', 'saddr'].some(id => q(id) && !q(id).value.trim())) {  // קריאת שם הלקוח מהפתק – בטלפון, חינם
       q('socr').textContent = '🔍 קורא את הפתק…';
-      ocrCustomer(files[0].f).then(r => {
+      const job = ocrCustomer(files[0].f); reading = job.then(r => r?.items || [], () => []);
+      job.then(r => {
         if (!view.isConnected) return;
         const set = (id, v) => { const el = q(id); if (v && el && !el.value.trim()) el.value = v; };
         if (!q('scust').dataset.typed) set('scust', r.name);
         set('sphone', r.phone); set('saddr', r.address); set('scity', r.city); set('sroute', r.routing);
         if (r.cash_due > 0 && q('scash') && !q('scash').value) q('scash').value = r.cash_due;
         if (r.delivery_date && r.delivery_date >= todayIL() && q("sdate")) q("sdate").value = r.delivery_date;  // תאריך מ"נתונים למשלוח" גובר על ברירת המחדל
-        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב', r.routing && 'ניתוב', r.delivery_date && 'תאריך', r.cash_due > 0 && 'מזומן'].filter(Boolean);
+        const f = [r.name && 'שם', r.phone && 'טלפון', r.address && 'כתובת', r.city && 'יישוב', r.routing && 'ניתוב', r.delivery_date && 'תאריך', r.cash_due > 0 && 'מזומן', r.items?.length && 'מוצרים'].filter(Boolean);
         q('socr').textContent = f.length ? `✨ זוהה מהפתק: ${f.join(', ')} – לבדוק` : 'לא הצלחתי לקרוא את הפתק – לצלם ישר וקרוב';
       });
-    }
+    } else if (first && files.length) reading = ocrSmart(files[0].f).then(r => r?.items || [], () => []);  // השדות כבר מלאים: קוראים רק את המוצרים
   };
   const paintTasks = () => { q('stasks').innerHTML = tasks.map((t, i) => `<div class="item" style="cursor:default"><span class="who"><b>${esc(t.body)}</b></span>
       <label class="check" for="sreq-${i}"><input type="checkbox" id="sreq-${i}" data-req="${i}" ${t.required ? 'checked' : ''}> חובה</label>
@@ -3214,20 +3237,170 @@ async function viewShipNew(view) {
         if (re) { await sb.from('shipments').delete().eq('id', sh.id); throw re; }
       }
       if (tasks.length) await sb.from('shipment_tasks').insert(tasks.map(t => ({ ...t, shipment_id: sh.id, created_by: me.id })));
+      if (reading) reading.then(L => saveItems(sh.id, L));
       toast(corr ? 'רשומת התיקון נשלחה למחסן' : 'המשלוח נשלח למחסן 📦'); shipTab = 'pending'; goTo('ship');
     } catch { btn.disabled = false; btn.textContent = '📤 שליחה למחסן'; err('השליחה נכשלה. בדקו חיבור ונסו שוב.'); }
   };
+}
+
+// ================= מוצרים מהחשבונית (שכבת עזר; הצילום הוא מקור האמת) =================
+let matcherP = null;
+async function matcher(force) {
+  if (force) matcherP = null;
+  return matcherP ||= (async () => { const P = await products(!!force); return buildMatcher(P); })();
+}
+const aliasList = async () => { try { return await allRows(() => sb.from('product_aliases').select('id, key, raw, product_id, size, state')); } catch { return []; } };
+async function saveItems(shipment, L) {  // רץ ברקע אחרי השליחה. כישלון כאן לא נוגע במשלוח
+  if (!L?.length) return;
+  try { const [M, A] = await Promise.all([matcher(), aliasList()]);
+    const rows = L.slice(0, 60).map(x => { const m = M.match(x.name, A); return { raw: String(x.name).slice(0, 200), qty: x.qty, product_id: m.product_id ?? null, size: m.size ?? null, how: m.how, options: (m.options || []).map(o => ({ product_id: o.product_id, size: o.size, score: o.score })) }; });
+    await sb.rpc('items_save', { p_shipment: shipment, p_items: rows });
+  } catch (e) { console.warn('items', e); }
+}
+const itemName = (P, id, size) => { const p = P.find(x => x.id === id); return p ? p.name + (size ? ' · ' + sizeLabel(size, p.unit) : '') : 'מוצר שהוסר מהקטלוג'; };
+const itemQty = i => i.qty == null ? '?' : +i.qty;
+function itemsBox(I, P, locked) {
+  const L = (I || []).filter(i => i.kind === 'product'), G = (I || []).filter(i => i.kind === 'gift'), todo = L.filter(i => i.status !== 'matched' && i.status !== 'missing').length, can = !locked && isWh();
+  if (!L.length && !G.length) return '';
+  return `<section class="itbox"><div class="row"><h3>מוצרים בחשבונית</h3>${todo ? `<span class="chip warnc">${todo} לא זוהו</span>` : '<span class="chip ok">הכול זוהה</span>'}</div>
+    <p class="muted ithint">רק לעזרה. מה שקובע הוא הצילום.</p>
+    ${L.map(i => `<div class="itrow ${i.status}">${can ? `<button type="button" class="itq" data-iq="${i.id}" aria-label="תיקון כמות, עכשיו ${itemQty(i)}">${itemQty(i)}</button>` : `<b class="itq">${itemQty(i)}</b>`}
+      <span class="itn">${i.status === 'matched' ? `<b>${esc(itemName(P, i.product_id, i.size))}</b>` : `<b>${esc(i.raw)}</b><small>${i.status === 'missing' ? 'לא נמצא בקטלוג, להכין לפי הצילום' : 'לא זוהה, להכין לפי הצילום'}</small>`}</span>
+      ${i.status !== 'matched' && can ? `<button type="button" class="ghost" data-ip="${i.id}">בחירה</button>` : ''}</div>`).join('')}
+    ${G.length ? `<p class="itgift">${G.map(g => `${esc(g.raw.replace(/\s*1 גרם|\s*בקופסה/g, ''))} × ${itemQty(g)}`).join(' · ')}</p>` : ''}</section>`;
+}
+function bindItems(view, I, locked) {
+  if (locked) return;
+  view.querySelectorAll('[data-ip]').forEach(b => b.onclick = () => { const i = I.find(x => x.id == b.dataset.ip);
+    pickProductDialog(i.raw, i.options, (pid, size, force) => sb.rpc('item_resolve', { p_item: i.id, p_product: pid, p_size: size, p_force: force }), renderView); });
+  view.querySelectorAll('[data-iq]').forEach(b => b.onclick = () => { const i = I.find(x => x.id == b.dataset.iq);
+    const d = openDialog(`<form class="card" method="dialog"><h2>כמות המוצר</h2><p class="muted" style="margin:0">${esc(i.raw)}</p><label for="iqv">כמה כתוב בחשבונית?<input id="iqv" type="number" inputmode="numeric" min="1" max="9999" value="${i.qty == null ? '' : +i.qty}"></label>
+      <p class="muted" style="margin:0">זו כמות המוצר, לא מספר החבילות לשליח.</p><p class="err" id="iqe"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="iqok">שמירה</button></div></form>`);
+    d.querySelector('#iqok').onclick = async e => { e.preventDefault(); const n = +d.querySelector('#iqv').value; if (!(n > 0)) return (d.querySelector('#iqe').textContent = 'צריך כמות גדולה מאפס');
+      const { error } = await sb.rpc('item_qty', { p_item: i.id, p_qty: n }); if (error) return (d.querySelector('#iqe').textContent = error.message); d.close(); renderView(); }; });
+}
+// חלון אחד לכולם: עד שלוש הצעות, חיפוש בקטלוג, או "לא בקטלוג". save(product, size, force) מחזיר {error}
+async function pickProductDialog(raw, options, save, done, extra = '') {
+  const P = await products(), idx = searchIndex(P), O = (options || []).filter(o => P.some(p => p.id === o.product_id)).slice(0, 3);
+  const d = openDialog(`<div class="card sheetcard"><span class="grab"></span><h2>איזה מוצר זה?</h2><p class="itraw">${esc(raw)}</p>
+    <div class="list" id="pkl">${O.map((o, i) => `<button type="button" class="act" data-o="${i}"><span>${esc(itemName(P, o.product_id, o.size))}</span></button>`).join('') || '<p class="muted" style="margin:0">אין הצעה בטוחה. אפשר לחפש בקטלוג.</p>'}</div>
+    <label for="pks">חיפוש בקטלוג<input id="pks" autocomplete="off" placeholder="למשל: הילס מיני עוף"></label><div class="list" id="pkr"></div>
+    ${extra}<p class="err" id="pker"></p><div id="pkf"></div>
+    <button type="button" class="ghost block" id="pkm">המוצר לא בקטלוג</button><button type="button" class="ghost block" data-close>לא עכשיו</button></div>`);
+  d.classList.add('sheet'); d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  const q = id => d.querySelector('#' + id); let busy = false;
+  const go = async (pid, size, force = false) => { if (busy) return; busy = true; q('pker').textContent = ''; q('pkf').innerHTML = '';
+    const { error } = await save(pid, size, force, d); busy = false;
+    if (!error) { d.close(); toast(pid ? 'נשמר. בפעם הבאה יזוהה לבד' : 'סומן כחסר בקטלוג'); return done?.(); }
+    q('pker').textContent = navigator.onLine ? error.message : 'אין אינטרנט, לא נשמר'; 
+    if (error.code === 'PT409' && me.role === 'manager') { q('pkf').innerHTML = '<button type="button" class="ghost danger block" id="pkfb">הקטלוג שגוי, לאשר בכל זאת</button>'; q('pkfb').onclick = () => go(pid, size, true); }
+    q('pker').scrollIntoView({ block: 'nearest' }); };
+  q('pkl').onclick = e => { const b = e.target.closest('[data-o]'); if (b) go(O[+b.dataset.o].product_id, O[+b.dataset.o].size ?? null); };
+  q('pks').oninput = () => { const v = q('pks').value.trim(); q('pkr').innerHTML = v.length < 2 ? '' : searchProducts(idx, v, 6).map(p => `<button type="button" class="act" data-p="${p.id}"><span>${esc(p.name)}</span></button>`).join('') || '<p class="muted" style="margin:0">לא נמצא בקטלוג</p>'; };
+  q('pkr').onclick = e => { const z = e.target.closest('[data-z]'), b = e.target.closest('[data-p]'); if (z) return go(+z.dataset.pid, z.dataset.z);
+    if (!b) return; const p = P.find(x => x.id == b.dataset.p); if (!p.sizes?.length) return go(p.id, null); if (p.sizes.length === 1) return go(p.id, p.sizes[0]);
+    q('pkr').innerHTML = `<b>${esc(p.name)}, איזה גודל?</b><div class="sizes">${sortSizes(p.sizes).map(z => `<button type="button" class="sz" data-pid="${p.id}" data-z="${esc(z)}">${esc(sizeLabel(z, p.unit))}</button>`).join('')}</div>`; };
+  q('pkm').onclick = () => go(null, null);
+}
+
+// מסך מנהל: מה מחכה, מה נלמד, היסטוריה וייבוא מהקופה
+let pmTab = 'wait', pmImport = null;
+async function viewMatch(view) {
+  const since = new Date(Date.now() - 60 * 864e5).toISOString();
+  const [P, A, I, { data: H }, N] = await Promise.all([products(true), aliasList(), allRows(() => sb.from('shipment_items').select('id, shipment_id, raw, key, status, how, options, created_at').eq('kind', 'product').gte('created_at', since)), sb.from('product_alias_log').select('*').order('id', { ascending: false }).limit(200), names()]);
+  if (currentRoute() !== 'pmatch') return; matcherP = null;
+  const W = new Map(); for (const i of I) if (i.status !== 'matched') { const w = W.get(i.key) || { raw: i.raw, options: i.options, n: 0, st: i.status, ship: i.shipment_id }; w.n++; w.ship = i.shipment_id; W.set(i.key, w); }
+  for (const a of A) if (a.state === 'missing' && !W.has(a.key)) W.set(a.key, { raw: a.raw, options: [], n: 0, st: 'missing' });
+  const wait = [...W.values()].sort((a, b) => b.n - a.n), ok = A.filter(a => a.state === 'approved'), auto = I.filter(i => i.status === 'matched' && i.how !== 'staff').length, staff = I.filter(i => i.status === 'matched' && i.how === 'staff').length, pc = n => I.length ? Math.round(n / I.length * 100) + '%' : '0%';
+  const TB = [['wait', 'מחכים', wait.length], ['ok', 'נלמדו', ok.length], ['log', 'היסטוריה', ''], ['imp', 'ייבוא מהקופה', '']];
+  const ACT = { approve: 'אושרה', change: 'תוקנה', missing: 'סומן כחסר', remove: 'נמחקה', import: 'יובאה' }, CF = { species: 'סוג חיה', brand: 'מותג', medical: 'מזון רפואי', weight: 'משקל' };
+  view.innerHTML = `<section class="card"><h2>זיהוי מוצרים</h2>
+      <p class="muted" style="margin:0">${I.length ? `ב-60 הימים האחרונים: ${I.length} שורות. זוהו לבד ${pc(auto)}, נבחרו ע״י עובד ${pc(staff)}, לא זוהו ${pc(I.length - auto - staff)}.` : 'עוד לא נקראו חשבוניות.'}</p>
+      <div class="pmtabs">${TB.map(([k, t, n]) => `<button data-pt="${k}" class="${pmTab === k ? 'on' : ''}" aria-pressed="${pmTab === k}">${t}${n !== '' ? ` <b>${n}</b>` : ''}</button>`).join('')}</div></section><section class="card" id="pmb"></section>`;
+  view.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { pmTab = b.dataset.pt; renderView(); });
+  const box = view.querySelector('#pmb'), set = (raw, note) => (pid, size, force) => sb.rpc('alias_set', { p_raw: raw, p_product: pid, p_size: size, p_state: pid ? 'approved' : 'missing', p_force: force, p_note: note || null });
+  if (pmTab === 'wait') {
+    box.innerHTML = wait.map((w, i) => `<div class="itrow"><span class="itn"><b>${esc(w.raw)}</b><small>${w.st === 'missing' ? 'סומן כחסר בקטלוג' : 'לא זוהה'}${w.n ? ` · ${w.n === 1 ? 'פעם אחת' : w.n + ' פעמים'}` : ''}</small>${w.ship ? `<button class="linkbtn" data-rship="${w.ship}">לצילום במשלוח #${w.ship}</button>` : ''}</span><button class="ghost" data-w="${i}">בחירה</button></div>`).join('') || '<p class="muted" style="margin:0">אין שמות שמחכים</p>';
+    box.querySelectorAll('[data-w]').forEach(b => b.onclick = async () => { const w = wait[+b.dataset.w], M = await matcher(); pickProductDialog(w.raw, w.options?.length ? w.options : M.match(w.raw).options, set(w.raw), renderView); });
+    box.querySelectorAll('[data-rship]').forEach(b => b.onclick = () => openShip(+b.dataset.rship));
+  } else if (pmTab === 'ok') {
+    box.innerHTML = `<label for="pmq">חיפוש<input id="pmq" type="search" autocomplete="off" placeholder="שם מהחשבונית או מהקטלוג"></label><div id="pml"></div>`;
+    const paint = () => { const v = normTxt(box.querySelector('#pmq').value), L = ok.map(a => ({ a, n: itemName(P, a.product_id, a.size) })).filter(x => !v || v.split(' ').every(w => normTxt(x.a.raw + ' ' + x.n).includes(w))).sort((x, y) => y.a.id - x.a.id);
+      box.querySelector('#pml').innerHTML = L.slice(0, 60).map(({ a, n }) => `<div class="itrow"><span class="itn"><b>${esc(a.raw)}</b><small>${esc(n)}</small></span><button class="ghost" data-a="${a.id}">תיקון</button></div>`).join('') + (L.length > 60 ? `<p class="muted">ועוד ${L.length - 60}. אפשר לחפש.</p>` : '') || '<p class="muted">לא נמצאו התאמות</p>'; };
+    paint(); box.querySelector('#pmq').oninput = paint;
+    box.querySelector('#pml').onclick = async e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = ok.find(x => x.id == b.dataset.a), M = await matcher(), mine = (H || []).filter(h => h.key === a.key);
+      let note; await pickProductDialog(a.raw, M.rank(a.raw).slice(0, 3).map(o => ({ product_id: o.product.id, size: o.size })), (pid, size, force, d) => set(a.raw, d.querySelector('#pmn').value.trim())(pid, size, force), renderView,
+        `<p style="margin:0">עכשיו: <b>${esc(itemName(P, a.product_id, a.size))}</b></p><label for="pmn">סיבת התיקון (לא חובה)<input id="pmn" maxlength="250"></label>${mine.length ? `<details><summary class="muted">היסטוריה (${mine.length})</summary>${mine.map(logRow).join('')}</details>` : ''}<button type="button" class="ghost danger block" id="pmdel">מחיקת ההתאמה</button>`);
+      const del = document.querySelector('#pmdel'); del.onclick = async () => { if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'ללחוץ שוב לאישור המחיקה'; return; }
+        const { error } = await sb.rpc('alias_set', { p_raw: a.raw, p_state: 'remove', p_note: document.querySelector('#pmn').value.trim() || null }); if (error) return toast(error.message); del.closest('dialog').close(); toast('ההתאמה נמחקה'); renderView(); }; };
+  } else if (pmTab === 'log') box.innerHTML = (H || []).map(logRow).join('') || '<p class="muted" style="margin:0">אין שינויים עדיין</p>';
+  else paintImport(box, P, A);
+  function logRow(h) { return `<div class="itrow"><span class="itn"><b>${esc(h.raw)}</b><span>${ACT[h.action]}${h.old_product ? `: ${esc(h.old_product)} ← ${esc(h.new_product || 'בלי התאמה')}` : h.new_product ? ': ' + esc(h.new_product) : ''}</span>
+    <small>${esc(nameOf(N, h.actor))} · ${fmtTime(h.at)}${h.lines ? ` · ${h.lines === 1 ? "עודכנה שורה אחת" : `עודכנו ${h.lines} שורות`}` : ''}${h.forced ? ` · אושר למרות סתירה ב${CF[h.forced] || h.forced}` : ''}${h.note ? ' · ' + esc(h.note) : ''}</small></span></div>`; }
+}
+// ---------- ייבוא מהקופה: אקסל, CSV או הדבקה ----------
+async function sheetRows(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  if (buf[0] === 0x50 && buf[1] === 0x4b) {  // xlsx = קובץ zip
+    const v = new DataView(buf.buffer), dec = new TextDecoder(); let e = buf.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw 0;
+    const F = {}; let o = v.getUint32(e + 16, true);
+    for (let n = v.getUint16(e + 10, true); n--;) { const nl = v.getUint16(o + 28, true); F[dec.decode(buf.subarray(o + 46, o + 46 + nl))] = [v.getUint16(o + 10, true), v.getUint32(o + 20, true), v.getUint32(o + 42, true)]; o += 46 + nl + v.getUint16(o + 30, true) + v.getUint16(o + 32, true); }
+    const get = async k => { const f = F[k]; if (!f) return null; const s = f[2] + 30 + v.getUint16(f[2] + 26, true) + v.getUint16(f[2] + 28, true), d = buf.subarray(s, s + f[1]);
+      const t = f[0] ? await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : dec.decode(d); return new DOMParser().parseFromString(t, 'text/xml'); };
+    const ss = await get('xl/sharedStrings.xml'), S = ss ? [...ss.getElementsByTagName('si')].map(x => [...x.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+    const sh = await get(Object.keys(F).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0]);
+    return [...sh.getElementsByTagName('row')].map(r => { const out = []; for (const c of r.getElementsByTagName('c')) { const col = [...(c.getAttribute('r') || '').replace(/\d/g, '')].reduce((t, x) => t * 26 + x.charCodeAt(0) - 64, 0) - 1, val = c.getElementsByTagName('v')[0]?.textContent ?? '';
+      out[col < 0 ? out.length : col] = c.getAttribute('t') === 's' ? S[+val] : c.getAttribute('t') === 'inlineStr' ? c.textContent : val; } return Array.from(out, x => x ?? ''); });
+  }
+  let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { t = new TextDecoder('windows-1255').decode(buf); }
+  return textRows(t);
+}
+function textRows(t) {
+  t = t.replace(/^\uFEFF/, ''); const h = t.slice(0, t.search(/\r?\n|$/)), sep = h.includes('\t') ? '\t' : (h.split(';').length > h.split(',').length ? ';' : ','), R = [[]]; let c = '', q = false;
+  for (let i = 0; i < t.length; i++) { const x = t[i]; if (q) { if (x === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += x; }
+    else if (x === '"' && !c) q = true; else if (x === sep) { R.at(-1).push(c); c = ''; } else if (x === '\n') { R.at(-1).push(c.replace(/\r$/, '')); c = ''; R.push([]); } else c += x; }
+  R.at(-1).push(c.replace(/\r$/, '')); return R.filter(r => r.some(x => x.trim()));
+}
+function paintImport(box, P, A) {
+  if (!pmImport) {
+    box.innerHTML = `<h3 style="margin:0">רשימת מוצרים מהקופה</h3><p style="margin:0">מייצאים מהקופה את רשימת המוצרים לאקסל, עם אותם שמות שמודפסים בחשבונית. כל שם שמתאים בוודאות לקטלוג יישמר, ואת השאר אפשר לאשר כאן.</p>
+      <label for="pmf">קובץ אקסל או CSV<input id="pmf" type="file" accept=".xlsx,.csv,.txt,.tsv"></label><label for="pmt">או הדבקה מאקסל<textarea id="pmt" rows="4"></textarea></label><p class="err" id="pme"></p><button class="btn" id="pmgo">בדיקת הרשימה</button><p class="muted" style="margin:0">הבדיקה לא משנה כלום. הקטלוג עצמו לא משתנה גם אחרי הייבוא.</p>`;
+    const q = id => box.querySelector('#' + id);
+    q('pmgo').onclick = async () => { let R; try { R = q('pmf').files[0] ? await sheetRows(q('pmf').files[0]) : textRows(q('pmt').value); } catch { return (q('pme').textContent = 'לא הצלחתי לקרוא את הקובץ. אפשר לשמור אותו כ-CSV ולנסות שוב.'); }
+      if (!R.length) return (q('pme').textContent = 'צריך לבחור קובץ או להדביק רשימה');
+      const nm = c => /^(שם|תיאור|תאור|פריט)( ה?(פריט|מוצר))?$|^(product )?name$/i.test(c.trim()); let hr = R.slice(0, 10).findIndex(r => r.some(nm)), col = hr >= 0 ? R[hr].findIndex(nm) : -1;
+      if (col < 0) { const w = Math.max(...R.map(r => r.length)), he = i => R.reduce((t, r) => t + (r[i]?.match(/[א-ת]/g)?.length || 0), 0); col = Array.from({ length: w }, (_, i) => i).sort((a, b) => he(b) - he(a))[0]; }
+      const L = [...new Set(R.slice(hr + 1).map(r => (r[col] || '').trim()).filter(x => x.length > 2 && x.length <= 200 && itemKind(x) === 'product'))]; if (!L.length) return (q('pme').textContent = 'לא מצאתי עמודה עם שמות מוצרים');
+      if (L.length > 5000) return (q('pme').textContent = 'עד 5,000 מוצרים בכל פעם');
+      const M = await matcher(), res = { sure: [], sug: [], none: [], known: 0 }; q('pmgo').disabled = true;
+      for (let i = 0; i < L.length; i++) { const m = M.match(L[i], A.filter(a => a.key.length)); if (m.how === 'alias') res.known++; else if (m.status === 'matched') res.sure.push({ raw: L[i], product_id: m.product_id, size: m.size ?? null }); else if (m.options?.length) res.sug.push({ raw: L[i], options: m.options }); else res.none.push(L[i]);
+        if (i % 40 === 39) { q('pmgo').textContent = `בודק ${i + 1} מתוך ${L.length}…`; await new Promise(r => setTimeout(r)); if (!box.isConnected) return; } }
+      pmImport = { ...res, total: L.length }; paintImport(box, P, A); };
+    return;
+  }
+  const M = pmImport;
+  box.innerHTML = `<div class="row"><h3 style="margin:0">${M.total} מוצרים ברשימה</h3><button class="ghost" id="pmx">רשימה אחרת</button></div>
+    ${M.known ? `<p style="margin:0">${M.known} כבר נלמדו.</p>` : ''}
+    ${M.sure.length ? `<p style="margin:0"><b>${M.sure.length}</b> מתאימים בוודאות לקטלוג.</p><details><summary>לראות את הרשימה</summary>${M.sure.map(x => `<div class="itrow"><span class="itn"><b>${esc(x.raw)}</b><small>${esc(itemName(P, x.product_id, x.size))}</small></span></div>`).join('')}</details><button class="btn block" id="pms">שמירת ${M.sure.length} התאמות</button>` : ''}<p class="err" id="pme"></p>
+    ${M.sug.length ? `<h3>${M.sug.length} צריכים בחירה</h3>${M.sug.slice(0, 30).map((x, i) => `<div class="itrow"><span class="itn"><b>${esc(x.raw)}</b><small>אולי: ${esc(itemName(P, x.options[0].product_id, x.options[0].size))}</small></span><button class="ghost" data-s="${i}">בחירה</button></div>`).join('')}${M.sug.length > 30 ? `<p class="muted">מוצגים 30 הראשונים.</p>` : ''}` : ''}
+    ${M.none.length ? `<details><summary>${M.none.length} לא נמצאו בקטלוג</summary>${M.none.slice(0, 200).map(x => `<div class="itrow"><span class="itn">${esc(x)}</span></div>`).join('')}</details>` : ''}`;
+  box.querySelector('#pmx').onclick = () => { pmImport = null; paintImport(box, P, A); };
+  const sv = box.querySelector('#pms'); if (sv) sv.onclick = async () => { sv.disabled = true; let ok = 0, bad = 0; const n = M.sure.length;
+    while (M.sure.length) { sv.textContent = `שומר ${n - M.sure.length} מתוך ${n}…`; const { data, error } = await sb.rpc('aliases_import', { p_rows: M.sure.slice(0, 100) }); if (error) { sv.disabled = false; sv.textContent = 'לנסות שוב'; return (box.querySelector('#pme').textContent = error.message); } ok += data.added; bad += data.rejected; M.known += data.added + data.existing; M.sure.splice(0, 100); }
+    toast(`נשמרו ${ok} התאמות${bad ? `, ${bad} נדחו בגלל סתירה` : ''}`); renderView(); };
+  box.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const x = M.sug[+b.dataset.s]; pickProductDialog(x.raw, x.options, (pid, size, force) => sb.rpc('alias_set', { p_raw: x.raw, p_product: pid, p_size: size, p_state: pid ? 'approved' : 'missing', p_force: force }), () => { M.sug.splice(M.sug.indexOf(x), 1); M.known++; paintImport(box, P, A); }); });
 }
 
 // פרטי משלוח: תמונות גדולות, הנחיות, הערות ✅, לקיחת אחריות, סיום ונעילה
 async function viewShipView(view) {
   try { shipId ||= +sessionStorage.getItem('ship-id'); } catch {}
   if (!shipId) return goTo('ship');
-  const [map, br, { data: x }, { data: tasks }, { data: fixes }, { data: RT }] = await Promise.all([names(), branches(),
+  const [map, br, { data: x }, { data: tasks }, { data: fixes }, { data: RT }, { data: IT }, PR] = await Promise.all([names(), branches(),
     sb.from('shipments').select('*').eq('id', shipId).maybeSingle(),
     sb.from('shipment_tasks').select('*').eq('shipment_id', shipId).order('created_at'),
     sb.from('shipments').select('id, status, created_at').eq('correction_of', shipId),
-    sb.from('returns').select('*').eq('shipment_id', shipId).order('id')]);
+    sb.from('returns').select('*').eq('shipment_id', shipId).order('id'),
+    sb.from('shipment_items').select('*').eq('shipment_id', shipId).order('line_no'), products()]);
   if (currentRoute() !== 'shipview') return;
   if (!x) { view.innerHTML = '<section class="card"><p class="muted">המשלוח לא נמצא</p></section>'; return; }
   const urls = await photoUrls(x.photos);
@@ -3247,6 +3420,7 @@ async function viewShipView(view) {
       ${x.phone ? `<a class="btn sun" href="tel:${esc(x.phone)}" dir="ltr">📞 ${esc(x.phone)}</a>` : ''}${x.address || x.city ? `<a class="btn ghost" target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent([x.address, x.city].filter(Boolean).join(' '))}">🧭 Waze</a>` : ''}</div>` : ''}
     ${x.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(x.notes)}</div>` : ''}
     ${x.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(x.routing).replace(/\n/g, "<br>")}</div>` : ""}
+    ${itemsBox(IT, PR, locked)}
     ${retNote(RT)}
     <h3>הערות לביצוע ${openReq ? `<span class="chip bad">${openReq} חובה פתוחות</span>` : T.length ? '<span class="chip ok">הכול טופל</span>' : ''}</h3>
     <div class="list" id="svtasks">${T.map(t => `<div class="item stask ${t.done_at ? 'done' : ''}" style="cursor:default">
@@ -3272,6 +3446,7 @@ async function viewShipView(view) {
   const shots = [...view.querySelectorAll('[data-view]')].map(b => b.dataset.view);
   view.querySelectorAll('[data-view]').forEach((b, i) => b.onclick = () => imageViewer(shots, i));
   view.querySelectorAll('[data-goto]').forEach(a => a.onclick = e => { e.preventDefault(); shipId = +a.dataset.goto; try { sessionStorage.setItem('ship-id', shipId); } catch {} renderView(); });
+  bindItems(view, IT, locked);
   act(q('svclaim'), async () => { const { data, error } = await sb.from('shipments').update({ status: 'preparing' }).eq('id', x.id).eq('status', 'pending').select('id');
     return error || (!data?.length ? 'מישהו אחר כבר לקח את המשלוח' : null); }, 'המשלוח אצלך 🟠');
   if (q('svdone')) q('svdone').onclick = () => readyDialog(x);

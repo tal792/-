@@ -12,8 +12,10 @@ const PROMPT = `זו תמונה של חשבונית/פתק מחנות "פידב�
 delivery_date: התאריך המודפס מתחת לכותרת "נתונים למשלוח:" (בפורמט DD/MM/YY בפתק) – החזר כ-YYYY-MM-DD; אם אין – ריק.
 cash_due: תסתכל על הסכום ליד "סה״כ כולל מע״מ". אם עליו קו, X או קשקוש בעט (מחוק) – "0" (כבר שולם). אם הוא לא מחוק (נקי, או מוקף בעיגול, או שכתוב לידו בכתב יד "מזומן") – הסכום לגבייה במספר בלבד, למשל "149".
 routing: הטקסט המודפס מתחת לכותרת "ניתוב:" בתחתית הפתק (הוראות הגעה), אם יש; אחרת ריק.
-אם אינך בטוח בשדה – השאר אותו ריק, אל תנחש.`;
+אם אינך בטוח בשדה – השאר אותו ריק, אל תנחש.
+items: כל שורות הפריטים המודפסות בטבלה, לפי הסדר, כולל מתנות ומשלוח. name – שם הפריט בדיוק כפי שמודפס (שם שנמשך לשורה הבאה – לחבר). qty – הכמות במספר; אם לא קריאה – ריק. לא לכלול סיכומים, מע״מ או שורות הנחה. מילה לא קריאה – [?] במקומה.`;
 const FIELDS = ["name", "street", "city", "phone", "routing", "delivery_date", "cash_due"] as const;
+const ITEMS = { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "qty"], properties: { name: { type: "string" }, qty: { type: "string" } } } };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -32,15 +34,16 @@ Deno.serve(async (req) => {
   if (!image || image.length > 4_000_000) return json({ error: "bad_image" }, 400);
   const clean = (v: unknown) => String(v ?? "").trim().slice(0, 400);
   const shape = (o: Record<string, unknown>, extra = {}) => json({ name: clean(o.name).slice(0, 80), street: /נבחר|אין רחוב/.test(String(o.street)) ? "" : clean(o.street).slice(0, 80),
-    city: clean(o.city).slice(0, 80), phone: clean(o.phone).replace(/[^\d-]/g, ""), routing: clean(o.routing), cash_due: Math.max(0, parseFloat(clean(o.cash_due).replace(/[^\d.]/g, "")) || 0), delivery_date: /^\d{4}-\d{2}-\d{2}$/.test(clean(o.delivery_date)) ? clean(o.delivery_date) : "", ...extra });
+    city: clean(o.city).slice(0, 80), phone: clean(o.phone).replace(/[^\d-]/g, ""), routing: clean(o.routing), cash_due: Math.max(0, parseFloat(clean(o.cash_due).replace(/[^\d.]/g, "")) || 0), delivery_date: /^\d{4}-\d{2}-\d{2}$/.test(clean(o.delivery_date)) ? clean(o.delivery_date) : "",
+    items: (Array.isArray(o.items) ? o.items : []).slice(0, 60).map((i) => ({ name: clean(i?.name).slice(0, 200), qty: clean(i?.qty).replace(/[^\d.]/g, "").replace(/\.0+$/, "") })).filter((i) => i.name), ...extra });
 
   if (S("anthropic")) {
     try {
       const client = new Anthropic({ apiKey: S("anthropic") });
       const msg = await client.messages.create({
-        model: S("ocr_model") || "claude-haiku-5-5", max_tokens: 2000,
-        output_config: { effort: "low", format: { type: "json_schema", schema: { type: "object", additionalProperties: false, required: [...FIELDS],
-          properties: Object.fromEntries(FIELDS.map((f) => [f, { type: "string" }])) } } },
+        model: S("ocr_model") || "claude-haiku-5-5", max_tokens: 4000,
+        output_config: { effort: "low", format: { type: "json_schema", schema: { type: "object", additionalProperties: false, required: [...FIELDS, "items"],
+          properties: { ...Object.fromEntries(FIELDS.map((f) => [f, { type: "string" }])), items: ITEMS } } } },
         messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: PROMPT }] }],
       } as never) as Anthropic.Message;
       if (msg.stop_reason === "refusal") return json({ error: "refusal" }, 502);
