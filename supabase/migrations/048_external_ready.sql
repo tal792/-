@@ -1,4 +1,4 @@
--- ⚠️ TEST בלבד – עוד לא הוחל בייצור.
+-- הוחל בייצור 26.12 אחרי אישור המשתמש.
 -- תיקון: משלוח חיצוני לא דורש מספר חבילות. הבדיקה הישנה בטריגר חסמה "הוכן במחסן" גם אחרי 043.
 create or replace function public.shipments_ready_rule() returns trigger
 language plpgsql as $$
