@@ -30,7 +30,7 @@ const checkVersion = async () => {
   } catch {}
 };
 checkVersion();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkVersion(); if (me) checkLeftStore(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkVersion(); if (me) { checkLeftStore(); gateCheck(); } } });
 setInterval(checkVersion, 5 * 60000);
 
 // ---------- התקנה למסך הבית ----------
@@ -100,7 +100,7 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 async function onSession(session) {
-  if (!session) { me = null; sb.removeAllChannels(); const m = loginNotice; loginNotice = ''; return renderLogin(m); }
+  if (!session) { me = null; ungate(); sb.removeAllChannels(); const m = loginNotice; loginNotice = ''; return renderLogin(m); }
   if (me?.id === session.user.id) return;
   // וידוא מול השרת שהחיבור עדיין תקף (למשל אחרי החלפת סיסמה)
   const { error: authErr } = await sb.auth.getUser();
@@ -111,6 +111,7 @@ async function onSession(session) {
   me = data;
   renderShell();
   startLive();
+  gateCheck();
   checkLeftStore();
   pushOnboarding();
 }
@@ -327,7 +328,8 @@ function employeeDialog(p, done) {
         <option value="courier" ${p?.role === 'courier' ? 'selected' : ''}>שליח</option>
         <option value="manager" ${p?.role === 'manager' ? 'selected' : ''}>מנהל</option></select></label>
     </div>
-    ${isNew ? '' : `<label class="check" for="eactive"><input type="checkbox" id="eactive" ${p.active ? 'checked' : ''}> חשבון פעיל</label>`}
+    ${isNew ? '' : `<label class="check" for="eactive"><input type="checkbox" id="eactive" ${p.active ? 'checked' : ''}> חשבון פעיל</label>
+      <label class="check" for="emust"><input type="checkbox" id="emust" ${p.must_clock ? 'checked' : ''}> חובת כניסה למשמרת וספירת קופה (האפליקציה ננעלת עד שמבצעים)</label>`}
     <p class="err" id="eerr"></p>
     <button class="btn block" id="esave">${isNew ? 'יצירת עובד' : 'שמירה'}</button>
   </form>`;
@@ -345,6 +347,10 @@ function employeeDialog(p, done) {
     btn.disabled = true;
     try {
       await callAdmin(body);
+      if (!isNew && d.querySelector('#emust').checked !== !!p.must_clock) {
+        const { error } = await sb.from('profiles').update({ must_clock: d.querySelector('#emust').checked }).eq('id', p.id);
+        if (error) throw new Error('הפרטים נשמרו, אבל הגדרת הנעילה לא. נסו שוב.');
+      }
       close();
       if (!isNew && p.id === me.id && body.password) {
         loginNotice = 'הסיסמה הוחלפה. התחברו עם הסיסמה החדשה.';
@@ -841,6 +847,56 @@ async function renderClock(box) {
   if (open) clockTimer = setInterval(() => document.body.contains(box) ? paint() : clearInterval(clockTimer), 60000);
 }
 
+// ---------- נעילה: בלי כניסה למשמרת, או בלי ספירת קופה מ-14:00, אי אפשר להשתמש באפליקציה ----------
+// רק למי שמסומן "חובת כניסה וספירת קופה" בעריכת עובד. ההחלטה בשרת (my_gate); בלי רשת לא נועלים.
+let gateTimer = null, gateKind = null;
+function ungate() { clearTimeout(gateTimer); gateKind = null; document.getElementById('gate')?.remove(); $app.inert = false; document.body.classList.remove('gated'); }
+async function gateCheck() {
+  clearTimeout(gateTimer); if (!me) return;
+  const uid = me.id, { data, error } = await sb.rpc('my_gate');
+  if (me?.id !== uid) return;
+  clearTimeout(gateTimer); gateTimer = setTimeout(gateCheck, gateKind || data?.lock ? 5000 : 60000);
+  if (error || !data) return;
+  if (!data.lock) { if (gateKind) { ungate(); gateTimer = setTimeout(gateCheck, 60000); renderView(); } return; }
+  if (gateKind === data.lock) return;
+  gateKind = data.lock; document.getElementById('gate')?.remove(); $app.inert = true; document.body.classList.add('gated'); document.activeElement?.blur();
+  const g = document.createElement('div'); g.id = 'gate'; g.setAttribute('role', 'alertdialog'); g.setAttribute('aria-labelledby', 'gtitle');
+  const out = '<button class="ghost" id="gout">יציאה מהחשבון</button>';
+  if (data.lock === 'clock') {
+    g.innerHTML = `<div class="card"><h1 id="gtitle">קודם נכנסים למשמרת</h1><p>המשמרת שלך (${esc(data.shift)}) התחילה ב-${esc(data.start)}. האפליקציה תיפתח אחרי הכניסה.</p>
+      <section class="gclock"></section><p class="muted">הכניסה עובדת רק מתוך החנות, עם מיקום פעיל. יש תקלה? המנהל יכול להוסיף לך כניסה ידנית.</p>${out}</div>`;
+    document.body.append(g); const box = g.querySelector('.gclock'); renderClock(box);
+    new MutationObserver(() => { if (box.textContent.includes('יציאה ממשמרת')) gateCheck(); }).observe(box, { childList: true });
+  } else {
+    g.innerHTML = `<form class="card" id="gform"><h1 id="gtitle">סופרים קופה</h1><p>השעה אחרי 14:00 והקופה${data.branch ? ' ב' + esc(data.branch) : ''} עוד לא נספרה היום. האפליקציה תיפתח אחרי הספירה.</p>
+      <label for="gsum">כמה מזומן יש בקופה? (₪)<input id="gsum" type="number" inputmode="decimal" min="0" step="0.01" required></label>
+      <label for="gnote">הערה (לא חובה)<input id="gnote" placeholder="למשל: חסר עודף"></label><p class="err" id="gerr"></p>
+      <button class="btn block" id="gsave">שמירת הספירה</button>${out}</form>`;
+    document.body.append(g);
+    g.querySelector('#gform').onsubmit = async e => {
+      e.preventDefault(); const b = g.querySelector('#gsave'), v = g.querySelector('#gsum').valueAsNumber;
+      if (!(v >= 0)) return (g.querySelector('#gerr').textContent = 'צריך לרשום סכום');
+      b.disabled = true; const { error } = await sb.rpc('count_cash', { p_amount: v, p_note: g.querySelector('#gnote').value });
+      if (error) { b.disabled = false; return (g.querySelector('#gerr').textContent = 'השמירה נכשלה. בדקו את החיבור ונסו שוב.'); }
+      toast('הקופה נספרה. תודה!'); gateCheck();
+    };
+  }
+  g.querySelector('#gout').onclick = () => sb.auth.signOut();
+}
+// מנהל: ספירות הקופה האחרונות. מחיקה = העובדים יתבקשו לספור שוב (אם זו ספירה של היום)
+async function cashCard(anchor) {
+  const [{ data }, map] = await Promise.all([sb.from('cash_counts').select('*').order('counted_at', { ascending: false }).limit(10), names(), branches()]);
+  if (!data?.length || !document.body.contains(anchor) || document.getElementById('cashcard')) return;
+  anchor.insertAdjacentHTML('afterend', `<details class="card fold" id="cashcard"><summary><h2>ספירות קופה</h2></summary><div class="list">${data.map(c => `<div class="item" style="cursor:default">
+    <span class="who"><b>₪${(+c.amount).toLocaleString('he-IL')} · ${esc(branchName(c.branch_id) || 'בלי סניף')}</b><span>${esc(nameOf(map, c.counted_by))} · ${fmtTime(c.counted_at)}${c.note ? ' · ' + esc(c.note) : ''}</span></span>
+    <button class="ghost danger" data-cdel="${c.id}">מחיקה</button></div>`).join('')}</div></details>`);
+  document.querySelectorAll('[data-cdel]').forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'ללחוץ שוב'; return; }
+    b.disabled = true; const { error } = await sb.from('cash_counts').delete().eq('id', b.dataset.cdel);
+    if (error) { b.disabled = false; return toast('המחיקה נכשלה'); } toast('הספירה נמחקה'); b.closest('.item').remove();
+  });
+}
+
 // ---------- סגירת יום: 3–5 תמונות של החנות ----------
 const CLOSE_MIN = 3, CLOSE_MAX = 5;
 function closingDialog(branchId) {
@@ -915,7 +971,7 @@ async function managerLive(view) {
         <button class="ghost" data-attout="${a.id}">הוצאה</button></div>`).join('') : '<p class="muted">אף אחד לא במשמרת כרגע</p>'}</div></section>
     <details class="card fold"><summary><h2>✉️ הודעות אחרונות שנשלחו</h2></summary><div class="list">${msgs?.length ? msgs.map(m => msgRow(m, map)).join('') : '<p class="muted">עדיין לא נשלחו הודעות</p>'}</div></details>`);
   const shiftCard = document.getElementById('shiftcard');
-  if (shiftCard) renderClosings(shiftCard);
+  if (shiftCard) { renderClosings(shiftCard); cashCard(shiftCard); }
   shiftCard?.querySelectorAll('[data-attout]').forEach(b => b.onclick = () => attDialog(onShift.find(a => a.id == b.dataset.attout), map, renderView));
 }
 
@@ -968,7 +1024,7 @@ let liveTimer = null;
 function startLive() {
   sb.removeAllChannels();
   const ch = sb.channel('live');
-  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests', 'shipments', 'shipment_tasks', 'chat_messages', 'chat_members', 'delivery_jobs', 'courier_location'].forEach(table =>
+  ['tasks', 'reports', 'attendance', 'messages', 'activity_log', 'assignments', 'swap_requests', 'availability_weeks', 'goods_requests', 'goods_request_items', 'leave_requests', 'shipments', 'shipment_tasks', 'chat_messages', 'chat_members', 'delivery_jobs', 'courier_location', 'cash_counts'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => onLive(table, p)));
   ch.subscribe();
   // נוכחות בזמן אמת: מי פתח את האפליקציה עכשיו
@@ -1003,6 +1059,7 @@ async function onlineCard(view) {
 }
 function onLive(table, { eventType, new: row }) {
   if (table.startsWith('chat_')) return onChatLive(table, eventType, row);
+  if (['attendance', 'assignments', 'cash_counts'].includes(table) && me.must_clock) gateCheck();
   if (eventType === 'INSERT') {
     if (me.role !== 'manager' && table === 'messages') toast('💬 הודעה חדשה מהמנהל');
     if (me.role !== 'manager' && table === 'tasks' && !row.template_id) toast('✅ משימה חדשה: ' + row.title);
