@@ -1042,7 +1042,9 @@ async function loadWeek(week) {
     const i = avail.findIndex(v => v.user_id === l.user_id && v.day === d), row = { user_id: l.user_id, day: d, status: 'cant', allowed: [], leave: l.kind };
     if (i >= 0) avail[i] = row; else avail.push(row);
   }
-  return { week, end, shifts, map, staffing, asg, avail, subs, wk, att, monthStart, weekStartDt,
+  // הגשות לשבועות אחרים (מי שהגיש אחרי שלישי נרשם לשבוע שאחרי) – כדי שהמנהל לא יחשוב שלא הוגש
+  const { data: otherSubs } = await sb.from('availability_weeks').select('user_id, week_start').gte('week_start', weekStartOf(todayIL())).neq('week_start', week).order('week_start');
+  return { week, end, shifts, map, staffing, asg, avail, subs, otherSubs: otherSubs || [], wk, att, monthStart, weekStartDt,
     days: [...Array(7)].map((_, i) => addDays(week, i)) };
 }
 
@@ -1134,10 +1136,10 @@ async function viewSchedule(view) {
   <section class="card"><h2>אילוצי העובדים</h2><div class="tablewrap"><table class="grid7">
     <thead><tr><th>עובד</th>${W.days.map(d => `<th>${WEEKDAYS[dowOf(d)]}</th>`).join('')}</tr></thead>
     <tbody>${emps.map(p => { const sub = W.subs.find(x => x.user_id === p.id);
-      return `<tr><td>${esc(p.full_name)} ${sub ? '' : '<span class="chip brand">לא הגיש</span>'}${sub?.note ? `<br><small class="muted">💬 ${esc(sub.note)}</small>` : ''}</td>${W.days.map(d => {
+      return `<tr><td>${esc(p.full_name)} ${sub ? '' : '<span class="chip brand">לא הגיש</span>' + W.otherSubs.filter(x => x.user_id === p.id && x.week_start > W.week).slice(0, 1).map(x => `<button type="button" class="weekjump" data-week="${x.week_start}">הוגש לשבוע ${dayLabel(x.week_start)} ←</button>`).join('')}${sub?.note ? `<br><small class="muted">💬 ${esc(sub.note)}</small>` : ''}</td>${W.days.map(d => {
         const v = W.avail.find(x => x.user_id === p.id && x.day === d); const t = !v && sub ? '✓' : availText(v, W.shifts);
         return `<td class="${t === '✕' ? 't-bad' : t === '✓' ? 't-ok' : ''}">${esc(t)}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div></section>
-  <section class="card"><h2>שעות עבודה</h2><div class="tablewrap"><table class="grid7">
+  <section class="card"><h2>שעות עבודה</h2><div class="tablewrap"><table class="grid7 hours">
     <thead><tr><th>עובד</th><th>מתוכנן בשבוע הזה</th><th>בפועל השבוע</th><th>בפועל החודש</th></tr></thead>
     <tbody>${(() => { const wkA = actualHours(W.att, W.weekStartDt), moA = actualHours(W.att, W.monthStart);
       return people.map(p => `<tr><td>${esc(p.full_name)}</td><td>${fmtH(planned[p.id] || 0)}</td><td>${fmtH(wkA[p.id] || 0)}</td><td>${fmtH(moA[p.id] || 0)}</td></tr>`).join(''); })()}</tbody></table></div>
@@ -1152,12 +1154,13 @@ async function viewSchedule(view) {
         <input id="sts-new" type="time" aria-label="התחלה"><input id="ste-new" type="time" aria-label="סיום"><span></span></div></div>
     <button class="btn" id="savest">שמירת המשמרות</button></details>
   <details class="card"><summary><h2 style="display:inline">כמה עובדים צריך בכל משמרת</h2></summary>
-    <div class="tablewrap"><table class="grid7"><thead><tr><th></th>${WEEKDAYS.map(w => `<th>${w}</th>`).join('')}</tr></thead>
-    <tbody>${W.shifts.map(st => `<tr><td>${esc(shiftLabel(st))}</td>${WEEKDAYS.map((_, i) => `<td><input class="need" type="number" min="0" max="9" inputmode="numeric"
+    <div class="tablewrap"><table class="grid7 needs"><thead><tr>${WEEKDAYS.map(w => `<th>${w}</th>`).join('')}</tr></thead>
+    <tbody>${W.shifts.map(st => `<tr class="nname"><td colspan="7">${esc(shiftLabel(st))}</td></tr><tr>${WEEKDAYS.map((_, i) => `<td><input class="need" aria-label="${esc(st.name)} יום ${WEEKDAYS[i]}" type="number" min="0" max="9" inputmode="numeric"
       id="need-${i}-${st.id}" data-wd="${i}" data-st="${st.id}" value="${W.staffing.find(x => x.weekday === i && x.shift_type_id === st.id)?.needed || 0}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <button class="btn" id="saveneed">שמירה</button></details>`;
 
   const $ = id => document.getElementById(id);
+  view.querySelectorAll('[data-week]').forEach(b => b.onclick = () => { schedWeek = b.dataset.week; viewSchedule(view); });
   $('wprev').onclick = () => { schedWeek = addDays(schedWeek, -7); viewSchedule(view); };
   // וואטסאפ: לכל עובד המשמרות שלו, או כל הסידור לקבוצה
   const stOfW = a => effSt(a, W.shifts.find(x => x.id === a.shift_type_id));
