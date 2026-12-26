@@ -1139,7 +1139,7 @@ async function viewSchedule(view) {
       return `<tr><td>${esc(p.full_name)} ${sub ? '' : '<span class="chip brand">לא הגיש</span>' + W.otherSubs.filter(x => x.user_id === p.id && x.week_start > W.week).slice(0, 1).map(x => `<button type="button" class="weekjump" data-week="${x.week_start}">הוגש לשבוע ${dayLabel(x.week_start)} ←</button>`).join('')}${sub?.note ? `<br><small class="muted">💬 ${esc(sub.note)}</small>` : ''}</td>${W.days.map(d => {
         const v = W.avail.find(x => x.user_id === p.id && x.day === d); const t = !v && sub ? '✓' : availText(v, W.shifts);
         return `<td class="${t === '✕' ? 't-bad' : t === '✓' ? 't-ok' : ''}">${esc(t)}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div></section>
-  <section class="card"><h2>שעות עבודה</h2><div class="tablewrap"><table class="grid7 hours">
+  <section class="card"><h2>שעות עבודה</h2><div class="tablewrap"><table class="grid7 whours">
     <thead><tr><th>עובד</th><th>מתוכנן בשבוע הזה</th><th>בפועל השבוע</th><th>בפועל החודש</th></tr></thead>
     <tbody>${(() => { const wkA = actualHours(W.att, W.weekStartDt), moA = actualHours(W.att, W.monthStart);
       return people.map(p => `<tr><td>${esc(p.full_name)}</td><td>${fmtH(planned[p.id] || 0)}</td><td>${fmtH(wkA[p.id] || 0)}</td><td>${fmtH(moA[p.id] || 0)}</td></tr>`).join(''); })()}</tbody></table></div>

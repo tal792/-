@@ -596,9 +596,9 @@ body.inviewer{overflow:hidden}
 details.card{display:block}
 details.card>*+*{margin-top:12px}
 .tablewrap{max-width:100%;min-width:0}
-.grid7.hours th{white-space:normal}
-.grid7.hours th,.grid7.hours td{padding:8px 4px}
-.grid7.hours th:first-child,.grid7.hours td:first-child{min-width:84px}
+.grid7.whours th{white-space:normal}
+.grid7.whours th,.grid7.whours td{padding:8px 4px}
+.grid7.whours th:first-child,.grid7.whours td:first-child{min-width:84px}
 .grid7.needs{table-layout:fixed}
 .grid7.needs th,.grid7.needs td,.grid7.needs th:first-child,.grid7.needs td:first-child{min-width:0;padding:4px 2px;text-align:center}
 .grid7.needs input{width:100%;min-width:0;padding:4px 0;height:46px}
