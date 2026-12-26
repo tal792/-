@@ -1,0 +1,62 @@
+\set QUIET 1
+create function pg_temp.as_(u int) returns void language plpgsql as $$ begin perform set_config('request.jwt.claims', json_build_object('sub','00000000-0000-0000-0000-00000000000'||u)::text,false); end $$;
+create function pg_temp.t(lbl text, u int, q text, want text) returns text language plpgsql as $$ declare x text; begin
+ perform pg_temp.as_(u); set local role authenticated; begin execute q into x; exception when others then x := 'ERR '||sqlerrm; end; reset role;
+ return case when coalesce(x,'null') like want then 'ok   ' else 'FAIL ' end||lbl||' → '||coalesce(x,'null'); end $$;
+grant usage on schema pg_temp to authenticated;
+\t on
+\pset format unaligned
+select pg_temp.t('shop creates shipment',2,$$insert into shipments(branch_id,created_by,customer_name,phone,city,address,delivery_date) values(1,auth.uid(),'לקוח לדוגמה','050-0000000','עיר לדוגמה','רחוב 1',current_date) returning id$$,'1');
+select pg_temp.t('add 2 returns',2,$$select returns_add(1,'[{"kind":"credit","product":"מזון לדוגמה 15 ק״ג","qty":2,"reason":"פגום"},{"kind":"exchange","product":"רצועה לדוגמה","qty":1,"reason":"מידה לא מתאימה"}]')$$,'2');
+select pg_temp.t('bad item = nothing saved',2,$$select returns_add(1,'[{"kind":"credit","product":"א","qty":1,"reason":"פגום"},{"kind":"credit","product":"ב","qty":0,"reason":"פגום"}]')$$,'ERR%');
+select pg_temp.t('still 2',1,$$select count(*) from returns$$,'2');
+select pg_temp.t('courier cannot add',4,$$select returns_add(1,'[{"kind":"credit","product":"א","qty":1,"reason":"x"}]')$$,'ERR%');
+select pg_temp.t('direct insert blocked',1,$$insert into returns(shipment_id,kind,product,qty,reason,created_by) values(1,'credit','x',1,'x',auth.uid()) returning id$$,'ERR permission%');
+select pg_temp.t('direct update blocked',1,$$update returns set status='credit_approved' returning id$$,'ERR permission%');
+select pg_temp.t('courier sees none before ready',4,$$select count(*) from returns$$,'0');
+select pg_temp.t('cannot pick before ready',1,$$select return_event(1,'picked',2)$$,'ERR המשלוח עוד%');
+select pg_temp.t('mark ready',3,$$select shipment_mark_ready(1,'00000000-0000-0000-0000-000000000004',2)$$,'%');
+select pg_temp.t('locked: no more returns',2,$$select returns_add(1,'[{"kind":"credit","product":"א","qty":1,"reason":"x"}]')$$,'ERR המשלוח כבר%');
+select pg_temp.t('driver1 sees 2',4,$$select count(*) from returns where job_id is not null$$,'2');
+select pg_temp.t('driver2 sees 0',5,$$select count(*) from returns$$,'0');
+select pg_temp.t('driver2 cannot pick',5,$$select return_event(1,'picked',2)$$,'ERR אין הרשאה');
+select pg_temp.t('delivery done separately',4,$$select delivery_event(1,'delivered')$$,'delivered');
+select pg_temp.t('pickup still open',4,$$select string_agg(status,',') from returns$$,'pending,pending');
+select pg_temp.t('fail w/o reason',4,$$select return_event(2,'failed')$$,'ERR חובה%');
+select pg_temp.t('fail with reason',4,$$select return_event(2,'failed',null,'הלקוח לא הכין')$$,'exception');
+select pg_temp.t('partial w/o reason',4,$$select return_event(1,'picked',1)$$,'ERR נאסף פחות%');
+select pg_temp.t('too many',4,$$select return_event(1,'picked',3)$$,'ERR%');
+select pg_temp.t('picked',4,$$select return_event(1,'picked',2,null,null,null,null,null,null,null,null,null,'k1')$$,'picked');
+select pg_temp.t('double tap idem',4,$$select return_event(1,'picked',2,null,null,null,null,null,null,null,null,null,'k1')$$,'picked');
+select pg_temp.t('courier cannot receive',4,$$select return_event(1,'received',2)$$,'ERR רק עובד מחסן%');
+select pg_temp.t('shop cannot receive',2,$$select return_event(1,'received',2)$$,'ERR אין הרשאה');
+select pg_temp.t('credit before receive',1,$$select return_event(1,'credit_request')$$,'ERR%');
+select pg_temp.t('receive mismatch no note',3,$$select return_event(1,'received',1)$$,'ERR התקבלה כמות%');
+select pg_temp.t('received',3,$$select return_event(1,'received',2)$$,'received');
+select pg_temp.t('to credit',3,$$select return_event(1,'credit_request')$$,'credit_pending');
+select pg_temp.t('warehouse cannot approve',3,$$select return_event(1,'credit_approve')$$,'ERR רק מנהל%');
+select pg_temp.t('manager approves',1,$$select return_event(1,'credit_approve',null,null,null,null,null,null,120.5,'חשבונית זיכוי 7')$$,'credit_approved');
+select pg_temp.t('approve twice',1,$$select return_event(1,'credit_approve')$$,'ERR%');
+select pg_temp.t('retry to driver2',1,$$select return_event(2,'retry',null,null,null,null,'00000000-0000-0000-0000-000000000005',current_date)$$,'pending');
+select pg_temp.t('driver2 sees 1 now',5,$$select count(*) from returns$$,'1');
+select pg_temp.t('driver2 picks',5,$$select return_event(2,'picked',1)$$,'picked');
+select pg_temp.t('receive 0 with note',3,$$select return_event(2,'received',0,null,'לא נמצא ברכב')$$,'exception');
+select pg_temp.t('manager closes',1,$$select return_event(2,'close',null,'טופל מול הלקוח')$$,'closed');
+select pg_temp.t('events log',1,$$select string_agg(type,',' order by id) from return_events$$,'created,created,failed,picked,received,credit_request,credit_approve,retry,picked,received,close');
+select pg_temp.t('shipment still locked',1,$$update shipments set notes='x' where id=1 returning id$$,'ERR משלוח שהוכן נעול%');
+select pg_temp.t('delivered stays',1,$$select status from delivery_jobs where id=1$$,'delivered');
+-- cancel + reassign
+select pg_temp.t('ship 2',2,$$insert into shipments(branch_id,created_by,customer_name) values(1,auth.uid(),'ב') returning id$$,'2');
+select pg_temp.t('ret',2,$$select returns_add(2,'[{"kind":"damaged","product":"אקווריום לדוגמה","qty":1,"reason":"שבור"}]')$$,'1');
+select pg_temp.t('to external blocked',2,$$update shipments set external=true where id=2 returning id$$,'ERR יש איסוף%');
+select pg_temp.t('ready',1,$$select shipment_mark_ready(2,'00000000-0000-0000-0000-000000000004',1)$$,'%');
+select pg_temp.t('reassign',1,$$select delivery_reassign(2,'00000000-0000-0000-0000-000000000005','עומס')$$,'%');
+select pg_temp.t('driver2 has it',5,$$select count(*) from returns where shipment_id=2$$,'1');
+select pg_temp.t('driver1 not',4,$$select count(*) from returns where shipment_id=2$$,'0');
+select pg_temp.t('failed delivery keeps pickup',5,$$select delivery_event(2,'failed','לקוח לא זמין')||(select status from returns where shipment_id=2)$$,'failedpending');
+select pg_temp.t('cancel',1,$$select delivery_event(2,'cancelled')$$,'cancelled');
+select pg_temp.t('pickup → exception',1,$$select status||' '||exception from returns where shipment_id=2$$,'exception המשלוח בוטל');
+select pg_temp.t('external ship',2,$$insert into shipments(branch_id,created_by,external) values(1,auth.uid(),true) returning id$$,'3');
+select pg_temp.t('external no returns',2,$$select returns_add(3,'[{"kind":"damaged","product":"א","qty":1,"reason":"ב"}]')$$,'ERR איסוף אפשרי%');
+select pg_temp.t('EXISTING: external ready without packages',3,$$select shipment_mark_ready(3)$$,'%');
+select 'http log', count(*) from net.log;
