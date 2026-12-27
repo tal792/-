@@ -27,7 +27,9 @@
 ## מוצרים חסרים במשלוח (באוויר מ-27.12)
 **עלה לייצור 27.12 באישור המשתמש** (מיגרציה 050_shortages). האישור להעלאה הזו בלבד. טבלה `shipment_shortages`, עמודות `shipments.held`, `shipments.followup_of`; כתיבה רק ב-RPC: `shortage_open/arrived/date/told/cancel`.
 "⏳ חסר מוצר" במשלוח ← לחכות עם הכול (`held`: לא בהכנה ולא אצל שליח) או לשלוח מה שיש (מוכן מיד, המזומן מתפצל, ובהגעה נוצר משלוח השלמה). מסך `short` (`viewShort`), `shortDialog`, `tellBox` (וואטסאפ ללקוח). בדיקות: `supabase/tests/shortages.sql`.
-לא נבנה: דחיית יום אספקה ע״י מנהל אחרי "הוכן".
+
+## דחיית משלוח אחרי "הוכן" (באוויר מ-27.12)
+**עלה לייצור 27.12 באישור המשתמש** (מיגרציה 051_postpone). האישור להעלאה הזו בלבד. `delivery_postpone` (מנהל בלבד), `shortage_arrived` עם `p_packages`, מצב `job` ב-`shipment_shortages`. המשלוח נשאר נעול, רק `delivery_jobs` משתנה; המתנה למוצר = המשימה `cancelled` + אירוע `paused`, חוזרת ב-`resumed`. עובד גם על משימה שבוטלה. `postponeDialog` במסך המשלוח ובמסך המשימה. בדיקות: `supabase/tests/postpone.sql`.
 
 # פידבק – ממלכת החיות: אפליקציית ניהול עובדים
 
