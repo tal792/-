@@ -28,6 +28,9 @@
 **עלה לייצור 27.12 באישור המשתמש** (מיגרציה 050_shortages). האישור להעלאה הזו בלבד. טבלה `shipment_shortages`, עמודות `shipments.held`, `shipments.followup_of`; כתיבה רק ב-RPC: `shortage_open/arrived/date/told/cancel`.
 "⏳ חסר מוצר" במשלוח ← לחכות עם הכול (`held`: לא בהכנה ולא אצל שליח) או לשלוח מה שיש (מוכן מיד, המזומן מתפצל, ובהגעה נוצר משלוח השלמה). מסך `short` (`viewShort`), `shortDialog`, `tellBox` (וואטסאפ ללקוח). בדיקות: `supabase/tests/shortages.sql`.
 
+## דחיית משלוח אחרי "הוכן" (באוויר מ-27.12)
+**עלה לייצור 27.12 באישור המשתמש** (מיגרציה 051_postpone). האישור להעלאה הזו בלבד. `delivery_postpone` (מנהל בלבד), `shortage_arrived` עם `p_packages`, מצב `job` ב-`shipment_shortages`. המשלוח נשאר נעול, רק `delivery_jobs` משתנה; המתנה למוצר = המשימה `cancelled` + אירוע `paused`, חוזרת ב-`resumed`. עובד גם על משימה שבוטלה. `postponeDialog` במסך המשלוח ובמסך המשימה. בדיקות: `supabase/tests/postpone.sql`.
+
 # פידבק – ממלכת החיות: אפליקציית ניהול עובדים
 
 ## שיטת עבודה
@@ -119,7 +122,6 @@ RPC: `open_dm`, `chat_unread`, `is_chat_member`. טריגרים: `chat_notify` (
 מנהל: `tal`. אחראית משמרת (`lead`): `yarden` – משימות, הודעות, טיפול בדיווחים; בלי סידור/דוחות/הזמנות/עובדים. עובדת: `lin`. משתמש נסתר לתצוגה כעובד: `demo` (`profiles.hidden`). שם משתמש נשמר כאימייל `<username>@staff.feedback-pets.app`.
 
 ## פתוח
-- **דחיית משלוח אחרי "הוכן" (TEST בלבד, ממתין לאישור העלאה):** `supabase/pending/051_postpone.sql` – `delivery_postpone` (מנהל), `shortage_arrived` עם `p_packages`, מצב `job` ב-`shipment_shortages`. המשלוח נשאר נעול, רק `delivery_jobs` משתנה; המתנה למוצר = המשימה `cancelled` + אירוע `paused`, חוזרת ב-`resumed`. עובד גם על משימה שבוטלה. `postponeDialog` במסך המשלוח ובמסך המשימה. בדיקות: `supabase/tests/postpone.sql`. בהעלאה לבד להוציא את זיהוי המוצרים (049).
 - **זיהוי מוצרים מהחשבונית (TEST בלבד, ממתין לאישור העלאה):** מיגרציה `supabase/pending/049_receipt_items.sql` (`product_aliases`, `product_alias_log`, `shipment_items`; כתיבה רק ב-RPC: `items_save`, `item_resolve`, `item_qty`, `alias_set`, `aliases_import`), מנוע `staff/js/match.js` (`itemKey` חייב להיות זהה ל-`item_key` ב-SQL), מסך מנהל `pmatch`, `itemsBox` במשלוח, `paperBox` חותך את הפתק, `ocr-receipt` מחזיר גם `items`. הצילום הוא מקור האמת; סתירה במותג/משקל/חיה/רפואי = לא מוצע; לא חוסם הכנה; כמות מוצר ≠ מספר חבילות. סדר העלאה: SQL ← פונקציה ← אפליקציה.
   חסר: בדיקה על חשבוניות חדשות (צריך צילומים + אישור להפעיל זמנית את `ocr-items-test`), וקובץ מוצרים מהקופה (הקובץ שבידינו הוא ייצוא מהאתר, השמות בו שונים מהחשבונית).
 - סידור השבוע לא פורסם → תזכורות משמרת לא נשלחות עד פרסום.
