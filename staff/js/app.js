@@ -239,7 +239,7 @@ const ACTIONS = {
   'schedule.published': 'פרסם/ה סידור עבודה', 'swap.requested': 'ביקש/ה החלפת משמרת',
   'swap.approved': 'אישר/ה החלפת משמרת', 'swap.rejected': 'דחה/תה החלפת משמרת',
   'leave.requested': 'ביקש/ה חופש/מחלה', 'leave.approved': 'אישר/ה חופש/מחלה', 'leave.rejected': 'דחה/תה בקשת חופש',
-  'shipment.created': 'שלח/ה משלוח למחסן', 'shipment.preparing': 'התחיל/ה להכין משלוח', 'shipment.pending': 'שחרר/ה משלוח', 'shipment.ready': 'סיים/ה הכנת משלוח', 'shipment.correction': 'יצר/ה רשומת תיקון', 'shortage.open': 'סימן/ה מוצר חסר', 'shortage.arrived': 'סימן/ה שמוצר חסר הגיע', 'shortage.date': 'עדכן/ה מתי מוצר חסר יגיע', 'shortage.told': 'עדכן/ה לקוח על מוצר חסר', 'shortage.cancel': 'ביטל/ה מוצר חסר',
+  'shipment.created': 'שלח/ה משלוח למחסן', 'shipment.preparing': 'התחיל/ה להכין משלוח', 'shipment.pending': 'שחרר/ה משלוח', 'shipment.ready': 'סיים/ה הכנת משלוח', 'shipment.correction': 'יצר/ה רשומת תיקון', 'shortage.open': 'סימן/ה מוצר חסר', 'shortage.arrived': 'סימן/ה שמוצר חסר הגיע', 'shortage.date': 'עדכן/ה מתי מוצר חסר יגיע', 'shortage.told': 'עדכן/ה לקוח על מוצר חסר', 'shortage.cancel': 'ביטל/ה מוצר חסר', 'shortage.postpone': 'דחה/תה משלוח שהוכן',
   'attendance.manual': 'הוסיף/ה משמרת ידנית ל', 'attendance.closed': 'הוציא/ה ממשמרת את', 'attendance.edited': 'ערך/ה שעות נוכחות של',
   'products.synced': 'עדכן/ה קטלוג מהאתר', 'goods.requested': 'ביקש/ה סחורה מהמחסן', 'goods.sent': 'שלח/ה סחורה מהמחסן', 'goods.received': 'קיבל/ה סחורה בסניף', 'day.closed': 'סגר/ה את הסניף',
 };
@@ -3115,7 +3115,7 @@ async function viewShip(view) {
       return `<button class="shipcard ${x.status}${x.external ? ' ext' : ''}" data-ship="${x.id}">
         ${urls[x.photos[0]] ? `<img src="${esc(urls[x.photos[0]])}" alt="">` : '<span class="noimg">📄</span>'}
         <span class="who"><b>${x.customer_name ? esc(x.customer_name) : '#' + x.id} · ${esc(br.find(b => b.id === x.branch_id)?.name || 'סניף')}${x.correction_of ? ' · 🔁 תיקון' : ''}</b>
-          ${x.external ? '<span class="extbadge">🚚 משלוח חיצוני</span>' : ''}${hasRet.has(x.id) ? '<span class="retbadge">↩️ איסוף מהלקוח</span>' : ''}${x.followup_of ? '<span class="shortbadge">השלמת מוצר חסר</span>' : ''}${(SO || []).some(h => h.shipment_id === x.id) ? '<span class="shortbadge">⏳ משלוח חלקי</span>' : ''}${cashTag(x)}
+          ${x.external ? '<span class="extbadge">🚚 משלוח חיצוני</span>' : ''}${hasRet.has(x.id) ? '<span class="retbadge">↩️ איסוף מהלקוח</span>' : ''}${x.followup_of ? '<span class="shortbadge">השלמת מוצר חסר</span>' : ''}${(SO || []).some(h => h.shipment_id === x.id && h.mode === 'job') ? '<span class="shortbadge">⏳ ממתין למוצר</span>' : (SO || []).some(h => h.shipment_id === x.id) ? '<span class="shortbadge">⏳ משלוח חלקי</span>' : ''}${cashTag(x)}
           ${x.city || x.address || x.phone ? `<span>${[x.address, x.city].filter(Boolean).map(esc).join(', ') ? '📍 ' + [x.address, x.city].filter(Boolean).map(esc).join(', ') : ''}${x.phone ? ' · 📞 <span dir="ltr">' + esc(x.phone) + '</span>' : ''}</span>` : ''}
           <span>${esc(nameOf(map, x.created_by))} · ${x.status === 'ready' ? 'הוכן ' + fmtTime(x.done_at) + ' ע״י ' + esc(nameOf(map, x.done_by)) : 'לפני ' + agoShort(x.created_at)}</span>
           <span>${x.invoice_no ? '🧾 ' + esc(x.invoice_no) + ' · ' : ''}${x.photos.length} 📷${x.delivery_date ? ' · אספקה ' + dayLabel(x.delivery_date) : ''}${x.status === 'preparing' ? ' · 👤 ' + esc(nameOf(map, x.claimed_by)) : ''}</span>
@@ -3399,20 +3399,21 @@ function paintImport(box, P, A) {
 async function viewShipView(view) {
   try { shipId ||= +sessionStorage.getItem('ship-id'); } catch {}
   if (!shipId) return goTo('ship');
-  const [map, br, { data: x }, { data: tasks }, { data: fixes }, { data: RT }, { data: IT }, PR, { data: SH }] = await Promise.all([names(), branches(),
+  const [map, br, { data: x }, { data: tasks }, { data: fixes }, { data: RT }, { data: IT }, PR, { data: SH }, { data: JB }] = await Promise.all([names(), branches(),
     sb.from('shipments').select('*').eq('id', shipId).maybeSingle(),
     sb.from('shipment_tasks').select('*').eq('shipment_id', shipId).order('created_at'),
     sb.from('shipments').select('id, status, created_at').eq('correction_of', shipId),
     sb.from('returns').select('*').eq('shipment_id', shipId).order('id'),
     sb.from('shipment_items').select('*').eq('shipment_id', shipId).order('line_no'), products(),
-    sb.from('shipment_shortages').select('*').or(`shipment_id.eq.${shipId},followup_id.eq.${shipId}`).order('id')]);
+    sb.from('shipment_shortages').select('*').or(`shipment_id.eq.${shipId},followup_id.eq.${shipId}`).order('id'),
+    sb.from('delivery_jobs').select('id, status, delivery_date, customer_name, shipment_id').eq('shipment_id', shipId).maybeSingle()]);
   if (currentRoute() !== 'shipview') return;
   if (!x) { view.innerHTML = '<section class="card"><p class="muted">המשלוח לא נמצא</p></section>'; return; }
   const urls = await photoUrls(x.photos);
   const locked = x.status === 'ready', mine = x.claimed_by === me.id, T = tasks || [];
   const openReq = T.filter(t => t.required && !t.done_at).length;
   const canTick = isWh() && !locked && (x.status !== 'preparing' || mine || me.role === 'manager');
-  const [ic, label, cls] = x.held ? ['⏳', 'ממתין למוצר', 'warnc'] : SHIP[x.status], own = (SH || []).filter(h => h.shipment_id === x.id), openS = own.filter(h => h.status === 'open');
+  const [ic, label, cls] = x.held ? ['⏳', 'ממתין למוצר', 'warnc'] : SHIP[x.status], own = (SH || []).filter(h => h.shipment_id === x.id), openS = own.filter(h => h.status === 'open'), paused = openS.some(h => h.mode === 'job');
   view.innerHTML = `<section class="card shipview">
     <div class="row"><button class="ghost" id="svback">→ חזרה</button><span class="chip ${cls}">${ic} ${label}</span></div>
     ${x.external ? '<p class="extbadge big">🚚 משלוח חיצוני</p>' : ''}
@@ -3443,7 +3444,9 @@ async function viewShipView(view) {
       ${x.status === 'preparing' && !(mine || me.role === 'manager') ? `<p class="att warn" style="margin:0">🟠 בהכנה אצל ${esc(nameOf(map, x.claimed_by))} מ-${hm(x.claimed_at)}</p>` : ''}
       ${!locked && !x.held && isWh() && (x.status === 'pending' || mine || me.role === 'manager') ? `<button class="btn block big" id="svdone" ${openReq ? 'disabled' : ''}>הוכן במחסן ✅</button>${openReq ? '<p class="muted" style="margin:0;text-align:center">אפשר לסיים אחרי שכל הערות החובה מסומנות</p>' : ''}<button class="ghost block big" id="svshort">⏳ חסר מוצר</button>` : ''}
       ${x.status === 'preparing' && (mine || me.role === 'manager') ? '<button class="ghost block" id="svrelease">↩️ שחרור – מישהו אחר יכין</button>' : ''}
-      ${locked ? `<p class="att ok" style="margin:0">🔒 הוכן במחסן ע״י <b>${esc(nameOf(map, x.done_by))}</b> · ${fmtTime(x.done_at)}<br><small>הרשומה נעולה. "הוכן במחסן" לא אומר שהמשלוח נמסר ללקוח.</small></p>` : ''}
+      ${locked ? `<p class="att ok" style="margin:0"><span>🔒 הוכן במחסן ע״י <b>${esc(nameOf(map, x.done_by))}</b> · ${fmtTime(x.done_at)}<br><small>הרשומה נעולה. "הוכן במחסן" לא אומר שהמשלוח נמסר ללקוח.</small></span></p>` : ''}
+      ${paused ? `<p class="att warn" style="margin:0">המשלוח ירד מהרשימה של השליח ומחכה למוצר.</p>${isWh() ? '<button class="btn block big" id="svarr">המוצר הגיע</button>' : ''}` : JB?.delivery_date && JB.status !== 'cancelled' && JB.delivery_date !== x.delivery_date ? `<p class="att warn" style="margin:0"><span>יום האספקה השתנה: <b>${dayLabel(JB.delivery_date)}</b></span></p>` : ''}
+      ${locked && !paused && me.role === 'manager' && JB && JB.status !== 'delivered' ? `<button class="ghost block" id="svpost">${JB.status === 'cancelled' ? 'החזרת המשלוח לשליח' : 'דחיית המשלוח'}</button>` : ''}
       ${locked && me.role === 'manager' ? '<button class="ghost block" id="svfix">🔁 יצירת רשומת תיקון</button>' : ''}
       ${(fixes || []).length ? `<p class="muted" style="margin:0">תיקונים: ${fixes.map(f => `<a href="#" data-goto="${f.id}">#${f.id}</a> (${SHIP[f.status][1]})`).join(', ')}</p>` : ''}
       ${x.status === 'pending' && (x.created_by === me.id || me.role === 'manager') ? '<button class="ghost danger block" id="svdel">ביטול המשלוח</button>' : ''}
@@ -3459,6 +3462,7 @@ async function viewShipView(view) {
     return error || (!data?.length ? 'מישהו אחר כבר לקח את המשלוח' : null); }, 'המשלוח אצלך 🟠');
   if (q('svdone')) q('svdone').onclick = () => readyDialog(x);
   if (q('svshort')) q('svshort').onclick = () => shortDialog(x, openReq);
+  if (q('svpost')) q('svpost').onclick = () => postponeDialog(JB);
   if (q('svarr')) q('svarr').onclick = () => arrivedDialog(openS.map(h => ({ ...h, s: x })));
   if (openS.length) { q('swa').onclick = () => openWa(x.phone, q('stxt').value.trim());
     act(q('stold'), async () => (await sb.rpc('shortage_told', { p_ship: x.id })).error, 'נרשם שהלקוח עודכן'); }
@@ -4047,7 +4051,8 @@ async function viewJob(view) {
   try { djobId ||= +sessionStorage.getItem('djob'); } catch {}
   const [{ data: j }, { data: ev }, N, { data: RT }] = await Promise.all([sb.from('delivery_jobs').select('*').eq('id', djobId).maybeSingle(),
     sb.from('delivery_events').select('*').eq('job_id', djobId).order('server_at'), names(), sb.from('returns').select('*').eq('job_id', djobId).order('id')]);
-  const { data: miss } = j ? await sb.from('shipment_shortages').select('*').eq('shipment_id', j.shipment_id).eq('mode', 'partial').neq('status', 'cancelled').order('id') : {};
+  const { data: miss } = j ? await sb.from('shipment_shortages').select('*').eq('shipment_id', j.shipment_id).neq('mode', 'wait').neq('status', 'cancelled').order('id') : {};
+  const wait = (miss || []).filter(h => h.mode === 'job' && h.status === 'open');
   if (currentRoute() !== 'djob') return;
   if (!j) { view.innerHTML = '<section class="card"><p class="muted">המשלוח לא נמצא או שאין הרשאה</p></section>'; return; }
   const urls = await photoUrls(j.photos), [ic, lb, cls] = DST[j.status], open = !['delivered', 'cancelled'].includes(j.status), mine = j.courier_id === me.id, pendR = (RT || []).filter(r => r.status === 'pending' && (r.courier_id === me.id || me.role === 'manager'));
@@ -4059,20 +4064,22 @@ async function viewJob(view) {
     ${+j.cash_due > 0 ? `<div class="shipnote cashnote"><b>💵 גבייה במזומן: ₪${+j.cash_due}</b>${j.status === 'delivered' ? 'נגבה ₪' + (+j.cash_collected || 0) : 'לגבות מהלקוח לפני המסירה'}</div>` : ''}
     ${j.notes ? `<div class="shipnote"><b>⚠️ הערה למשלוח</b>${esc(j.notes)}</div>` : ''}
     ${j.routing ? `<div class="shipnote routenote"><b>🧭 ניתוב – הוראות הגעה</b>${esc(j.routing).replace(/0\d[\d-]{7,10}/g, m => `<a href="tel:${m}">📞 ${m}</a>`).replace(/\n/g, '<br>')}</div>` : ''}
-    ${shortNote(miss, true)}${retNote(RT)}${pendR.length ? '<button class="btn sun block" id="jpick">↩️ אישור איסוף מהלקוח</button>' : ''}
+    ${shortNote((miss || []).filter(h => h.mode === 'partial'), true)}${shortNote(wait)}${retNote(RT)}${pendR.length ? '<button class="btn sun block" id="jpick">↩️ אישור איסוף מהלקוח</button>' : ''}
     ${open && (mine || me.role === 'manager') ? `<div class="jbtns">
       <a class="btn sun" href="${nav}" target="_blank" rel="noopener">🧭 ניווט</a>${j.phone ? `<a class="btn sun" href="tel:${esc(j.phone)}">📞 התקשרות</a>` : ''}
       ${j.status === 'ready' ? '<button class="btn" data-ev="out">🛵 יצאתי לדרך</button>' : ''}${j.status === 'out' ? '<button class="btn" data-ev="arrived">📍 הגעתי</button>' : ''}
       ${me.role === 'manager' ? '<button class="ghost" id="jre">🔀 שיוך לשליח אחר</button>' : ''}
       ${j.status === 'failed' ? '<button class="btn" data-ev="retry">🔁 ניסיון נוסף</button>' : '<button class="btn big" data-ev="delivered">נמסר ✅</button><button class="ghost danger" data-ev="failed">❌ לא נמסר / בעיה</button>'}</div>` : ''}
+    ${me.role === 'manager' && j.status !== 'delivered' ? wait.length ? '<a class="btn ghost block" href="#short">⏳ למוצרים חסרים</a>' : `<button class="ghost block" id="jpost">${j.status === 'cancelled' ? 'החזרת המשלוח לשליח' : 'דחיית המשלוח'}</button>` : ''}
     <div class="bigshots">${j.photos.map(p => urls[p] ? `<button type="button" class="shotbtn" data-view="${esc(urls[p])}"><img src="${esc(urls[p])}" alt="פתק"></button>` : '').join('')}</div>
-    <h3>ציר זמן</h3><div class="list">${(ev || []).map(e => `<div class="item" style="cursor:default"><span class="who"><b>${{ out: '🛵 יצא', arrived: '📍 הגיע', delivered: '✅ נמסר', failed: '❌ לא נמסר', retry: '🔁 ניסיון נוסף', cancelled: '⛔ בוטל', reassigned: '🔀 שיוך מחדש' }[e.event_type] || e.event_type}${e.reason ? ' · ' + esc(e.reason) : ''}</b>
+    <h3>ציר זמן</h3><div class="list">${(ev || []).map(e => `<div class="item" style="cursor:default"><span class="who"><b>${{ out: '🛵 יצא', arrived: '📍 הגיע', delivered: '✅ נמסר', failed: '❌ לא נמסר', retry: '🔁 ניסיון נוסף', cancelled: '⛔ בוטל', reassigned: '🔀 שיוך מחדש', postponed: '📅 יום האספקה השתנה', paused: '⏳ ממתין למוצר', resumed: '📦 חזר לשליח' }[e.event_type] || e.event_type}${e.reason ? ' · ' + esc(e.reason) : ''}</b>
       <span>${esc(N[e.actor]?.full_name || '')} · ${fmtTime(e.server_at)}${e.lat != null ? ` · 📍 GPS ±${Math.round(e.acc)}מ׳` : e.event_type.match(/delivered|failed|arrived/) ? ' · ללא GPS' : ''}${e.note ? ' · ' + esc(e.note) : ''}</span></span></div>`).join('') || '<p class="muted" style="margin:0">עוד אין אירועים</p>'}</div></section>`;
   if (pendR.length) view.querySelector('#jpick').onclick = () => pickupDialog(pendR, j.customer_name || '', renderView);
   view.querySelector('#jback').onclick = () => history.length > 1 ? history.back() : goTo(me.role === 'courier' ? 'home' : 'deliv');
   const shots = [...view.querySelectorAll('[data-view]')].map(b => b.dataset.view);
   view.querySelectorAll('[data-view]').forEach((b, i) => b.onclick = () => imageViewer(shots, i));
   view.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => jobEvent(j, b.dataset.ev));
+  if (view.querySelector('#jpost')) view.querySelector('#jpost').onclick = () => postponeDialog(j);
   const re = view.querySelector('#jre'); if (re) re.onclick = () => {
     const C = Object.entries(N).filter(([id, p]) => p.role === 'courier' && p.active && id !== j.courier_id);
     const d = openDialog(`<form class="card" method="dialog"><h2>🔀 שיוך לשליח אחר</h2><label for="rc">שליח<select id="rc">${C.map(([id, p]) => `<option value="${id}">${esc(p.full_name)}</option>`).join('')}</select></label>
@@ -4273,18 +4280,45 @@ async function shortDialog(x, openReq) {
     if (error) { q('shok').disabled = false; return er(error.message); }
     d.close(); toast(part ? 'המשלוח החלקי הוכן ✅' : 'המשלוח מחכה למוצר ⏳'); renderView(); };
 }
+// דחייה אחרי "הוכן" – מנהל בלבד
+function postponeDialog(j) {
+  let mode = 'date', rows = 1;
+  const back = j.status === 'cancelled', line = i => `<label for="ppp${i}">מה חסר? (חובה)<input id="ppp${i}" maxlength="120" placeholder="שם מלא וגודל, למשל מזון לכלב 12 ק״ג"></label>`;
+  const d = openDialog(`<form class="card" method="dialog"><h2>${back ? 'החזרת המשלוח לשליח' : 'דחיית המשלוח'}</h2><p class="muted" style="margin:0">${esc(j.customer_name || 'משלוח #' + j.shipment_id)}${j.delivery_date ? ' · אספקה ' + dayLabel(j.delivery_date) : ''}</p>
+    <div class="retrow"><div class="pkpair"><button type="button" class="ghost sel" data-md="date" aria-pressed="true">${back ? 'קביעת יום' : 'ליום אחר'}</button><button type="button" class="ghost" data-md="short" aria-pressed="false">חסר מוצר</button></div>
+      <label for="ppd" id="ppdate">📅 יום אספקה חדש<input id="ppd" type="date" min="${todayIL()}" value="${nextWorkDay()}"></label>
+      <div class="list" id="ppshort" hidden><div class="list" id="pprows">${line(0)}</div><button type="button" class="ghost" id="ppmore">+ עוד מוצר חסר</button><label for="ppe">מתי הוא צפוי להגיע? (לא חובה)<input id="ppe" type="date" min="${todayIL()}"></label>
+        <p class="muted" style="margin:0">המשלוח ירד מהרשימה של השליח, ויחזור כשתסמנו שהמוצר הגיע.</p></div></div>
+    <label for="ppr">סיבה (חובה)<input id="ppr" maxlength="200"></label><p class="err" id="ppx"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="ppok">אישור</button></div></form>`);
+  const q = id => d.querySelector('#' + id), er = m => (q('ppx').textContent = m);
+  d.addEventListener('input', () => er(''));
+  q('ppmore').onclick = () => { q('pprows').insertAdjacentHTML('beforeend', line(rows++)); if (rows >= 20) q('ppmore').hidden = true; q('ppp' + (rows - 1)).focus(); };
+  d.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { mode = b.dataset.md; er(''); d.querySelectorAll('[data-md]').forEach(z => { z.classList.toggle('sel', z === b); z.setAttribute('aria-pressed', z === b); }); q('ppdate').hidden = mode !== 'date'; q('ppshort').hidden = mode !== 'short'; if (mode === 'short' && !q('ppr').value) q('ppr').value = 'המוצר לא במחסן'; });
+  q('ppok').onclick = async ev => { ev.preventDefault();
+    const P = [...Array(rows).keys()].map(i => q('ppp' + i).value.trim()).filter(Boolean), sh = mode === 'short';
+    if (sh && (!P.length || P.some(v => v.length < 2))) return er('צריך לכתוב מה חסר');
+    if (!sh && !q('ppd').value) return er('צריך לבחור יום אספקה');
+    if (!q('ppr').value.trim()) return er('צריך לכתוב סיבה');
+    q('ppok').disabled = true;
+    const { error } = await sb.rpc('delivery_postpone', { p_job: j.id, p_reason: q('ppr').value.trim(), p_date: sh ? null : q('ppd').value, p_products: sh ? P : null, p_expected: sh ? q('ppe').value || null : null });
+    if (error) { q('ppok').disabled = false; return er(error.message); }
+    d.close(); toast(sh ? 'המשלוח מחכה למוצר ⏳' : `נקבע ל${dayLabel(q('ppd').value)}`); renderView(); };
+}
 function arrivedDialog(L) {
   const P = [...new Set(L.map(h => h.product))].join(', ');
   const d = openDialog(`<form class="card" method="dialog"><h2>המוצר הגיע</h2><p style="margin:0"><b>${esc(P)}</b></p><p class="muted" style="margin:0">למי להכין עכשיו? לסמן רק את מי שיש מספיק בשבילו.</p>
-    <div class="list">${L.map(h => `<label class="ckrow"><input type="checkbox" value="${h.id}" checked><span><b>${esc(h.s?.customer_name || 'משלוח #' + h.shipment_id)}</b> #${h.shipment_id}${new Set(L.map(z => z.product)).size > 1 ? ' · ' + esc(h.product) : ''}${h.mode === 'partial' ? ' · השלמה' : ''}</span></label>`).join('')}</div>
+    <div class="list">${L.map(h => `<label class="ckrow"><input type="checkbox" value="${h.id}" checked><span><b>${esc(h.s?.customer_name || 'משלוח #' + h.shipment_id)}</b> #${h.shipment_id}${new Set(L.map(z => z.product)).size > 1 ? ' · ' + esc(h.product) : ''}${h.mode === 'partial' ? ' · השלמה' : ''}</span></label>`).join('')}
+      ${[...new Set(L.filter(h => h.mode === 'job').map(h => h.shipment_id))].map(id => `<label for="apk${id}">📦 כמה חבילות יוצאות ל${esc(L.find(h => h.shipment_id === id).s?.customer_name || '#' + id)}? (כולל המוצר שהגיע)<input id="apk${id}" data-apk="${id}" type="number" inputmode="numeric" min="1" max="999"></label>`).join('')}</div>
     <label for="ard">📅 יום אספקה<input id="ard" type="date" min="${todayIL()}" value="${nextWorkDay()}" required></label>
-    <p class="err" id="are"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="arok">החזרה להכנה</button></div></form>`);
+    <p class="err" id="are"></p><div class="row"><button type="button" class="ghost" data-close>ביטול</button><button class="btn" id="arok">${L.every(h => h.mode === 'job') ? 'החזרה לשליח' : 'אישור'}</button></div></form>`);
   const q = id => d.querySelector('#' + id);
+  d.addEventListener('input', () => (q('are').textContent = ''));
   q('arok').onclick = async ev => { ev.preventDefault(); const ids = [...d.querySelectorAll('input:checked')].map(i => +i.value);
     if (!ids.length) return (q('are').textContent = 'צריך לסמן לפחות לקוח אחד'); if (!q('ard').value) return (q('are').textContent = 'צריך לבחור יום אספקה');
-    q('arok').disabled = true; const { data, error } = await sb.rpc('shortage_arrived', { p_ids: ids, p_date: q('ard').value });
+    const pk = {}; for (const i of d.querySelectorAll('[data-apk]')) { if (!L.some(h => ids.includes(h.id) && h.mode === 'job' && h.shipment_id === +i.dataset.apk)) continue; const n = +i.value; if (!Number.isInteger(n) || n < 1 || n > 999) return (q('are').textContent = 'צריך מספר חבילות תקין (1–999)'); pk[i.dataset.apk] = n; }
+    q('arok').disabled = true; const { data, error } = await sb.rpc('shortage_arrived', { p_ids: ids, p_date: q('ard').value, ...(Object.keys(pk).length ? { p_packages: pk } : {}) });
     if (error) { q('arok').disabled = false; return (q('are').textContent = error.message); }
-    d.close(); toast(!data ? 'נרשם. המשלוח עוד מחכה למוצר אחר' : data === 1 ? 'משלוח אחד חזר להכנה' : `${data} משלוחים חזרו להכנה`); renderView(); };
+    d.close(); toast(!data ? 'נרשם. המשלוח עוד מחכה למוצר אחר' : data === 1 ? 'נקבע יום אספקה למשלוח אחד' : `נקבע יום אספקה ל-${data} משלוחים`); renderView(); };
 }
 function shortDateDialog(L) {
   const d = openDialog(`<form class="card" method="dialog"><h2>מתי המוצר צפוי?</h2><p style="margin:0"><b>${esc(L[0].product)}</b></p><label for="sdd">תאריך<input id="sdd" type="date" min="${todayIL()}" value="${L[0].expected >= todayIL() ? L[0].expected : ''}"></label><p class="muted" style="margin:0">אם לא יודעים, משאירים ריק.</p>
@@ -4293,7 +4327,7 @@ function shortDateDialog(L) {
     if (error) return (d.querySelector('#sde').textContent = error.message); d.close(); toast('התאריך עודכן'); renderView(); };
 }
 function shortCancelDialog(h) {
-  const due = +h.s?.cash_due || 0, w = h.mode === 'wait';
+  const due = +h.s?.cash_due || 0, w = h.mode !== 'partial';
   const d = openDialog(`<form class="card" method="dialog"><h2>הלקוח ויתר על המוצר</h2><p style="margin:0"><b>${esc(h.product)}</b> · ${esc(h.s?.customer_name || '#' + h.shipment_id)}</p>
     <label for="scr">סיבה (חובה)<input id="scr" maxlength="200"></label>${w ? `<label for="scd">📅 יום אספקה לשאר ההזמנה<input id="scd" type="date" min="${todayIL()}" value="${nextWorkDay()}"></label>${due ? `<label for="scc">💵 כמה לגבות בלי המוצר? (רשום ₪${due})<input id="scc" type="number" inputmode="decimal" min="0" max="${due}" step="0.01"></label>` : ''}` : ''}
     <p class="muted" style="margin:0">זיכוי או תיקון חשבונית עושים בקופה.</p><p class="err" id="sce"></p><div class="row"><button type="button" class="ghost" data-close>חזרה</button><button class="btn" id="scok">ביטול המוצר</button></div></form>`);
@@ -4310,7 +4344,7 @@ async function viewShort(view) {
   view.innerHTML = `<section class="card"><div class="row"><button class="ghost" id="stback">→ משלוחים</button></div><h2>⏳ מוצרים חסרים</h2><p class="muted" style="margin:0">לקוחות שמחכים למוצר שלא היה במחסן.</p></section>
     ${error ? '<section class="card"><p class="err">הרשימה לא נטענה. נסו שוב.</p></section>' : groups.map((L, i) => { const m = L.find(h => (h.expected || '9999') === first(L)), [t, c] = shortState(m);
       return `<section class="card"><div class="row"><h3 style="margin:0">${esc(L[0].product)}</h3><span class="chip ${c}">${t}</span></div><p class="muted" style="margin:0">${L.length === 1 ? 'לקוח אחד מחכה' : L.length + ' לקוחות מחכים'}</p>
-        <div class="list">${L.map(h => `<div class="shortrow"><button class="ghost" data-ship="${h.shipment_id}"><b>${esc(h.s?.customer_name || 'משלוח')}</b> #${h.shipment_id}${h.mode === 'partial' ? ' · השאר נשלח' : ''}<span class="chip ${h.told_at ? 'ok' : 'bad'}">${h.told_at ? 'עודכן' : 'לעדכן לקוח'}</span></button>${me.role === 'manager' ? `<button class="ghost danger" data-canc="${h.id}">הלקוח ויתר</button>` : ''}</div>`).join('')}</div>
+        <div class="list">${L.map(h => `<div class="shortrow"><button class="ghost" data-ship="${h.shipment_id}"><b>${esc(h.s?.customer_name || 'משלוח')}</b> #${h.shipment_id}${h.mode === 'partial' ? ' · השאר נשלח' : h.mode === 'job' ? ' · כבר הוכן' : ''}<span class="chip ${h.told_at ? 'ok' : 'bad'}">${h.told_at ? 'עודכן' : 'לעדכן לקוח'}</span></button>${me.role === 'manager' ? `<button class="ghost danger" data-canc="${h.id}">הלקוח ויתר</button>` : ''}</div>`).join('')}</div>
         ${isWh() ? `<div class="pkpair"><button class="btn" data-arr="${i}">הגיע</button><button class="ghost" data-date="${i}">${m.expected ? 'שינוי תאריך' : 'קביעת תאריך'}</button></div>` : ''}</section>`; }).join('') || '<section class="card"><p class="att ok" style="margin:0">✓ אין מוצרים חסרים</p></section>'}`;
   view.querySelector('#stback').onclick = () => goTo('ship');
   view.querySelectorAll('[data-ship]').forEach(b => b.onclick = () => openShip(+b.dataset.ship));
