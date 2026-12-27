@@ -1,0 +1,91 @@
+\set QUIET 1
+create function pg_temp.as_(u int) returns void language plpgsql as $$ begin perform set_config('request.jwt.claims', json_build_object('sub','00000000-0000-0000-0000-00000000000'||u)::text,false); end $$;
+create function pg_temp.t(lbl text, u int, q text, want text) returns text language plpgsql as $$ declare x text; begin
+ perform pg_temp.as_(u); set local role authenticated; begin execute q into x; exception when others then x := 'ERR '||sqlerrm; end; reset role;
+ return case when coalesce(x,'null') like want then 'ok   ' else 'FAIL ' end||lbl||' → '||coalesce(x,'null'); end $$;
+grant usage on schema pg_temp to authenticated;
+\t on
+\pset format unaligned
+\set d1 '''00000000-0000-0000-0000-000000000004'''
+select pg_temp.t('create '||n,2,format($$insert into shipments(branch_id,created_by,customer_name,phone,delivery_date,cash_due,external) values(1,auth.uid(),'לקוח %s','050-0000000',current_date,369,%L) returning id$$,n,n=4),n::text) from generate_series(1,6) n;
+select pg_temp.t('direct held blocked',1,$$update shipments set held=true where id=1 returning id$$,'ERR אי אפשר לשנות%');
+select pg_temp.t('direct held insert blocked',1,$$insert into shipments(branch_id,created_by,held) values(1,auth.uid(),true) returning id$$,'ERR אי אפשר לשנות%');
+select pg_temp.t('direct followup blocked',1,$$update shipments set followup_of=2 where id=1 returning id$$,'ERR אי אפשר לשנות%');
+select pg_temp.t('direct shortage insert blocked',1,$$insert into shipment_shortages(shipment_id,product,mode) values(1,'aa','wait') returning id$$,'ERR permission%');
+select pg_temp.t('direct shortage update blocked',1,$$update shipment_shortages set status='arrived' returning id$$,'ERR permission%');
+select pg_temp.t('internal log blocked',1,$$select short_log('x',1,'x')$$,'ERR permission%');
+select pg_temp.t('shop cannot open',2,$$select shortage_open(1,'[{"product":"שק"}]','wait')$$,'ERR רק עובד מחסן%');
+select pg_temp.t('courier cannot open',4,$$select shortage_open(1,'[{"product":"שק"}]','wait')$$,'ERR רק עובד מחסן%');
+select pg_temp.t('empty product',3,$$select shortage_open(1,'[{"product":" "}]','wait')$$,'ERR צריך לכתוב מה חסר');
+select pg_temp.t('no items',3,$$select shortage_open(1,'[]','wait')$$,'ERR צריך לכתוב מה חסר');
+select pg_temp.t('null items',3,$$select shortage_open(1,null,'wait')$$,'ERR צריך לכתוב מה חסר');
+select pg_temp.t('bad mode',3,$$select shortage_open(1,'[{"product":"שק"}]',null)$$,'ERR צריך לבחור%');
+select pg_temp.t('past date',3,$$select shortage_open(1,'[{"product":"שק"}]','wait',current_date-3)$$,'ERR התאריך%');
+select pg_temp.t('claim 1',3,$$update shipments set status='preparing' where id=1 returning status$$,'preparing');
+select pg_temp.t('hold while preparing',3,$$select shortage_open(1,'[{"product":"שק  סלמון"},{"product":"חול"}]','wait')$$,'');
+select pg_temp.t('held, back to pending, cash kept',1,$$select held||status||cash_due||coalesce(claimed_by::text,'-') from shipments where id=1$$,'truepending369.00-');
+select pg_temp.t('spaces cleaned',1,$$select product from shipment_shortages where id=1$$,'שק סלמון');
+select pg_temp.t('no job for held',1,$$select count(*) from delivery_jobs$$,'0');
+select pg_temp.t('held cannot be claimed',3,$$update shipments set status='preparing' where id=1 returning id$$,'ERR חסר מוצר%');
+select pg_temp.t('held cannot be ready',1,format($$select shipment_mark_ready(1,%L,1)$$,:d1),'ERR חסר מוצר%');
+select pg_temp.t('held cannot go partial',3,format($$select shortage_open(1,'[{"product":"שק","later":1}]','partial',null,%L,1)$$,:d1),'ERR המשלוח כבר ממתין%');
+select pg_temp.t('courier sees none',4,$$select count(*) from shipment_shortages$$,'0');
+select pg_temp.t('shop sees',2,$$select count(*) from shipment_shortages$$,'2');
+select pg_temp.t('shop told',2,$$select shortage_told(1)$$,'');
+select pg_temp.t('told recorded',2,$$select count(*) from shipment_shortages where told_by=auth.uid()$$,'2');
+select pg_temp.t('courier cannot tell',4,$$select shortage_told(1)$$,'ERR אין%');
+select pg_temp.t('shop cannot arrive',2,$$select shortage_arrived('{1}',current_date+1)$$,'ERR רק%');
+select pg_temp.t('arrive needs date',3,$$select shortage_arrived('{1}',null)$$,'ERR צריך לבחור יום%');
+select pg_temp.t('arrive needs ids',3,$$select shortage_arrived('{}',current_date+1)$$,'ERR צריך לבחור לפחות%');
+select pg_temp.t('first of two arrived: none released',3,$$select shortage_arrived('{1}',current_date+1)$$,'0');
+select pg_temp.t('still held',1,$$select held from shipments where id=1$$,'true');
+select pg_temp.t('arrive twice blocked',3,$$select shortage_arrived('{1,2}',current_date+1)$$,'ERR מישהו כבר%');
+select pg_temp.t('set date',3,$$select shortage_date('{2}',current_date+2)$$,'');
+select pg_temp.t('date past',3,$$select shortage_date('{2}',current_date-2)$$,'ERR התאריך%');
+select pg_temp.t('clear date',3,$$select shortage_date('{2}',null)$$,'');
+select pg_temp.t('second arrived: released',3,$$select shortage_arrived('{2}',current_date+3)$$,'1');
+select pg_temp.t('released with new date',1,$$select held||status||(delivery_date-current_date) from shipments where id=1$$,'falsepending3');
+select pg_temp.t('warehouse still cannot edit date directly',3,$$update shipments set delivery_date=current_date+9 where id=1 returning id$$,'ERR אפשר לערוך%');
+select pg_temp.t('normal ready works',3,format($$select shipment_mark_ready(1,%L,2)$$,:d1),'');
+select pg_temp.t('job full cash',1,$$select packages||'/'||cash_due from delivery_jobs where shipment_id=1$$,'2/369.00');
+select pg_temp.t('after ready refused',3,$$select shortage_open(1,'[{"product":"שק"}]','wait')$$,'ERR המשלוח כבר הוכן');
+-- חלקי
+select pg_temp.t('partial needs amount',3,format($$select shortage_open(2,'[{"product":"שק"}]','partial',null,%L,1)$$,:d1),'ERR צריך לכתוב כמה%');
+select pg_temp.t('partial NaN',3,format($$select shortage_open(2,'[{"product":"שק","later":"NaN"}]','partial',null,%L,1)$$,:d1),'ERR צריך לכתוב כמה%');
+select pg_temp.t('partial negative',3,format($$select shortage_open(2,'[{"product":"שק","later":-5}]','partial',null,%L,1)$$,:d1),'ERR צריך לכתוב כמה%');
+select pg_temp.t('partial too much',3,format($$select shortage_open(2,'[{"product":"שק","later":300},{"product":"חול","later":70}]','partial',null,%L,1)$$,:d1),'ERR הסכום%');
+select pg_temp.t('partial needs courier',3,$$select shortage_open(2,'[{"product":"שק","later":280}]','partial',null,null,1)$$,'ERR צריך לבחור שליח%');
+select pg_temp.t('partial needs packages',3,format($$select shortage_open(2,'[{"product":"שק","later":280}]','partial',null,%L,null)$$,:d1),'ERR צריך מספר חבילות%');
+select pg_temp.t('failed partial left nothing',1,$$select (select count(*) from shipment_shortages where shipment_id=2)||'/'||cash_due||status from shipments where id=2$$,'0/369.00pending');
+select pg_temp.t('required note added',2,$$insert into shipment_tasks(shipment_id,body,required,created_by) values(2,'לבדוק',true,auth.uid()) returning id$$,'%');
+select pg_temp.t('partial blocked by required note',3,format($$select shortage_open(2,'[{"product":"שק","later":280}]','partial',null,%L,1)$$,:d1),'ERR יש 1 הערות%');
+select pg_temp.t('tick note',3,$$update shipment_tasks set done_at=now() where shipment_id=2 returning shipment_id$$,'2');
+select pg_temp.t('partial ok',3,format($$select shortage_open(2,'[{"product":"שק","later":280}]','partial',current_date+1,%L,1)$$,:d1),'');
+select pg_temp.t('job collects 89',1,$$select cash_due||status from delivery_jobs where shipment_id=2$$,'89.00ready');
+select pg_temp.t('courier sees own shortage',4,$$select count(*) from shipment_shortages where shipment_id=2$$,'1');
+select pg_temp.t('other courier does not',5,$$select count(*) from shipment_shortages$$,'0');
+select pg_temp.t('partial arrives: follow-up',3,$$select shortage_arrived(array(select id from shipment_shortages where shipment_id=2),current_date+4)$$,'1');
+select pg_temp.t('follow-up row',1,$$select customer_name||cash_due||status||(delivery_date-current_date)||notes||(created_by::text like '%2') from shipments where followup_of=2$$,'לקוח 2280.00pending4השלמה למשלוח #2. לספק רק: שקtrue');
+select pg_temp.t('original untouched',1,$$select status||cash_due from shipments where id=2$$,'ready89.00');
+select pg_temp.t('follow-up ready',3,format($$select shipment_mark_ready((select id from shipments where followup_of=2),%L,1)$$,:d1),'');
+select pg_temp.t('cash total = 369',1,$$select sum(cash_due) from delivery_jobs where shipment_id=2 or shipment_id=(select id from shipments where followup_of=2)$$,'369.00');
+-- כמה לקוחות יחד + חיצוני
+select pg_temp.t('hold 3',3,$$select shortage_open(3,'[{"product":"חול"}]','wait')$$,'');
+select pg_temp.t('external partial',3,$$select shortage_open(4,'[{"product":"חול","later":0}]','partial')$$,'');
+select pg_temp.t('external has no job',1,$$select count(*) from delivery_jobs where shipment_id=4$$,'0');
+select pg_temp.t('bulk arrive wait+partial',3,$$select shortage_arrived(array(select id from shipment_shortages where status='open'),current_date)$$,'2');
+select pg_temp.t('external follow-up external',1,$$select external from shipments where followup_of=4$$,'true');
+-- ביטול ע"י מנהל
+select pg_temp.t('hold 5',3,$$select shortage_open(5,'[{"product":"שק"}]','wait')$$,'');
+select pg_temp.t('warehouse cannot cancel',3,$$select shortage_cancel((select max(id) from shipment_shortages),'x')$$,'ERR רק מנהל%');
+select pg_temp.t('cancel needs reason',1,$$select shortage_cancel((select max(id) from shipment_shortages),' ')$$,'ERR חובה%');
+select pg_temp.t('cancel needs date',1,$$select shortage_cancel((select max(id) from shipment_shortages),'ויתר')$$,'ERR צריך לבחור יום%');
+select pg_temp.t('cancel needs cash',1,$$select shortage_cancel((select max(id) from shipment_shortages),'ויתר',current_date+1)$$,'ERR צריך לאשר כמה%');
+select pg_temp.t('cancel cash too high',1,$$select shortage_cancel((select max(id) from shipment_shortages),'ויתר',current_date+1,900)$$,'ERR הסכום%');
+select pg_temp.t('cancel ok',1,$$select shortage_cancel((select max(id) from shipment_shortages),'ויתר',current_date+1,89)$$,'');
+select pg_temp.t('released w/ note and cash',1,$$select held||cash_due::text||notes from shipments where id=5$$,'false89.00בלי שק (בוטל)');
+select pg_temp.t('hold 6 other claimer',1,$$update shipments set status='preparing' where id=6 returning id$$,'6');
+select pg_temp.t('not my preparing',3,$$select shortage_open(6,'[{"product":"שק"}]','wait')$$,'ERR המשלוח בהכנה%');
+select pg_temp.t('locked still locked',1,$$update shipments set notes='x' where id=2 returning id$$,'ERR משלוח שהוכן נעול%');
+select pg_temp.t('activity logged',1,$$select count(distinct action) from activity_log where action like 'shortage.%'$$,'5');
+select pg_temp.t('returns none broken',1,$$select count(*) from returns$$,'0');
