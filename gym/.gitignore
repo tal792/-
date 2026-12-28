@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-preview
+room-pack
+test-results
+playwright-report
+shots
+.env
+.env.local
+supabase/.temp
+supabase/.branches
+dist-e2e
