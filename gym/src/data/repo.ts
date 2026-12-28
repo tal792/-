@@ -3,7 +3,9 @@ import type { Equipment, EqStatus, ExerciseDraft, Gym, Measurement, Mutation, Pr
 export interface Uploaded { key: string; thumb: string }
 /** שכבת הנתונים. שני מימושים: Supabase (אמיתי) ומקומי בדפדפן (דמו / תצוגה מקדימה). */
 export interface Repo {
-  kind: 'cloud' | 'demo' | 'mine'
+  kind: 'cloud' | 'demo' | 'mine' | 'host'
+  /** שינוי שהגיע ממכשיר אחר */
+  watch?(f: () => void): () => void
   load(): Promise<Snapshot>
   createGym(name: string): Promise<void>
   updateGym(g: Omit<Gym, 'id'>): Promise<void>

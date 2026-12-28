@@ -127,7 +127,7 @@ function Rest() {
       : <><div className="grow"><strong className="t">המנוחה הסתיימה</strong><small>ממשיכים כשמוכנים</small></div><button className="skip" onClick={() => wo.set({ rest: null })}>סגירה</button></>}</aside>
 }
 function SyncDot({ offline }: { offline: boolean }) {
-  const { wo, repo } = useApp(), l = useLive(); if (repo.kind !== 'cloud') return null
+  const { wo, repo } = useApp(), l = useLive(); if (repo.kind !== 'cloud' && repo.kind !== 'host') return null
   const wait = l.queue.length
   return <button className={`sync ${wait ? 'wait' : ''}`} onClick={() => void wo.retry()} title={l.error ?? ''}><Icon n="cloud" s={18} /><small>{l.error || offline ? 'שמור בטלפון' : wait ? 'שומר…' : 'נשמר'}</small></button>
 }
@@ -150,7 +150,7 @@ export function Summary() {
   const d = done(s), items = E.visible(s), full = items.filter(i => i.sets.some(w => w.state === 'completed')), miss = items.length - full.length, prs = records(ss, look, snap.me.units).filter(r => r.point.session_id === s.id)
   return <main className="page"><Head title={fresh ? 'כל הכבוד' : s.title} back={fresh ? undefined : 'progress'} sub={`${s.title} · ${new Date(s.started_at).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })}`} />
     <div className="sum3"><div><strong><Num>{Math.max(1, Math.round((+new Date(s.ended_at!) - +new Date(s.started_at)) / 60000))}</Num></strong><span>דקות</span></div><div><strong><Num>{d.length}</Num></strong><span>סטים</span></div><div><strong><Num>{full.length}</Num></strong><span>תרגילים</span></div></div>
-    {live.session?.id === id && live.queue.length > 0 && repo.kind === 'cloud' && <div className="note"><b>שמור בטלפון</b><p>יעלה לחשבון כשתהיה רשת.</p><Btn v="soft" act={() => wo.retry()}>ניסיון עכשיו</Btn></div>}
+    {live.session?.id === id && live.queue.length > 0 && (repo.kind === 'cloud' || repo.kind === 'host') && <div className="note"><b>שמור בטלפון</b><p>יעלה לחשבון כשתהיה רשת.</p><Btn v="soft" act={() => wo.retry()}>ניסיון עכשיו</Btn></div>}
     {prs.length > 0 && <section className="pr"><h2>שיאים חדשים</h2>{prs.map(p => <p key={p.key}><Icon n="star" fill s={18} /><b>{look.ex.get(p.exercise_id)?.name}</b> <span><PointText p={p.point} /></span> <small>הקודם: <PointText p={p.prev} /></small></p>)}</section>}
     <section className="log">{full.map(i => { const e = look.exOf(i.exercise_revision_id); return <article key={i.id}><ExPic id={e?.id ?? ''} eq={i.equipment_id} /><div><b>{e?.name}</b><ul>{i.sets.filter(w => w.state === 'completed').map(w => <li key={w.id}><button className="setchip" title="תיקון" onClick={() => setFix({ w, m: e?.metric ?? 'weight_reps' })}><SetText w={w} /></button></li>)}</ul></div></article> })}</section>
     {miss > 0 && <p className="sub">{miss === 1 ? 'תרגיל אחד לא בוצע' : `${miss} תרגילים לא בוצעו`}, ולא נספר בסיכום.</p>}

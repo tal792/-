@@ -18,6 +18,10 @@ export const dateHe = (iso: string, o: Intl.DateTimeFormatOptions = { weekday: '
 
 const ERR: Record<string, string> = {
   invite_invalid: 'ההזמנה לא תקפה: פג תוקפה, היא בוטלה או כבר נוצלה. צריך לבקש קישור חדש.', signup_requires_invitation: 'אפשר להצטרף רק עם הזמנה תקפה מבעל החדר.',
+  host_slow: 'השמירה לא הצליחה. צריך לבדוק את הרשת ולנסות שוב.',
+  host_lost: 'החיבור לחשבון נותק. צריך לסגור ולפתוח את האפליקציה.',
+  host_full: 'המקום בחשבון מלא. אפשר למחוק תמונות ישנות ולנסות שוב.',
+  host_media: 'אי אפשר להעלות תמונות בתצוגה הזאת.',
   // כך שירות ההתחברות מחזיר דחייה של ההזמנה במסד
   'Database error saving new user': 'ההזמנה לא תקפה או שכבר נוצלה. אפשר להצטרף רק עם הזמנה חדשה מבעל החדר.',
   already_member: 'כבר יש לך חשבון בחדר הזה.', exercise_not_approved: 'אחד התרגילים כבר לא מאושר. צריך להחליף אותו.', equipment_unavailable: 'אחד המכשירים לא זמין כרגע. צריך לבחור ציוד אחר.',

@@ -71,6 +71,7 @@ export function AppProvider({ repo, me, leave, children }: { repo: Repo; me: str
     } finally { clearTimeout(slow) }
   }, [repo, me, wo])
   useEffect(() => { void Promise.resolve().then(reload) }, [reload])
+  useEffect(() => repo.watch?.(() => void reload()), [repo, reload])
   useEffect(() => {
     wo.whenSynced(() => {
       if (wo.s.session?.state === 'in_progress') return

@@ -22,8 +22,8 @@ npm run dev
 | `VITE_SUPABASE_URL` | כתובת הפרויקט |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | מפתח ציבורי בלבד. לעולם לא secret / service_role |
 
-## דמו
-`npm run build:preview` יוצר ב-`dist-preview` גרסה שרצה כולה בדפדפן, עם חדר דמו ו-3 משתמשים סינתטיים. הנתונים האלה לא נכללים ב-`npm run build` ולא נזרעים במסד.
+## גרסה אישית ודמו
+`npm run build:preview` יוצר ב-`dist-preview` גרסה בלי Supabase: חדר אישי שנשמר בחשבון Claude (או בדפדפן, אם אין חשבון), וחדר דמו עם 3 משתמשים סינתטיים. הנתונים האלה לא נכללים ב-`npm run build` ולא נזרעים במסד.
 `room-pack/` (תמונות החדר האמיתי) נמצא רק במחשב המקומי ולא נשמר ב-Git.
 
 ## בדיקות

@@ -19,7 +19,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1440, 900]]) test(`�
 })
 
 test('הקמת חדר מקומי: שום ציוד לא מאושר מראש, ונתונים נשארים אחרי רענון', async ({ page }) => {
-  await page.goto(LOCAL); await btn(page, 'להקים את החדר שלי').click(); await page.getByLabel('שם החדר').fill('החדר שלי'); await btn(page, 'יצירת החדר').click()
+  await page.goto(LOCAL); await btn(page, 'לחדר שלי').click(); await page.getByLabel('שם החדר').fill('החדר שלי'); await btn(page, 'יצירת החדר').click()
   await page.getByLabel('אני בן/בת 18 ומעלה').check(); await btn(page, 'המשך').click(); await btn(page, 'המשך').click(); await btn(page, 'שני').click(); await btn(page, 'סיום').click()
   await expect(btn(page, 'לציוד')).toBeVisible(); await page.reload(); await expect(page.getByRole('heading', { name: 'מאשרים את הציוד' })).toBeVisible()
   await goto(page, 'gym'); await expect(page.locator('.eq .good')).toHaveCount(0)

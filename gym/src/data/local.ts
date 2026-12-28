@@ -20,13 +20,13 @@ const fail = (m: string): never => { throw new Error(m) }
 
 export class LocalRepo implements Repo {
   private urls = new Map<string, string>()
-  constructor(public kind: 'demo' | 'mine', public me: string, private db: LocalDb) {}
+  constructor(public kind: 'demo' | 'mine' | 'host', public me: string, protected db: LocalDb) {}
   static async open(kind: 'demo' | 'mine', make: () => LocalDb | Promise<LocalDb>, me?: string) {
     const db = (await kv.get<LocalDb>(`gym-${kind}`)) ?? (await make())
     await kv.set(`gym-${kind}`, db)
     return new LocalRepo(kind, me && db.people.some(p => p.id === me) ? me : db.people[0].id, db)
   }
-  private save = () => kv.set(`gym-${this.kind}`, this.db)
+  protected async save() { await kv.set(`gym-${this.kind}`, this.db) }
   private get person() { return this.db.people.find(p => p.id === this.me)! }
   private manager() { if (this.person.role === 'member') fail('forbidden') }
   private owner() { if (this.person.role !== 'owner') fail('forbidden') }
@@ -83,9 +83,9 @@ export class LocalRepo implements Repo {
   }
   async setEquipmentStatus(id: string, s: Equipment['status']) { this.manager(); this.db.equipment.find(x => x.id === id)!.status = s; await this.save() }
   async reportEquipment(id: string) { const e = this.db.equipment.find(x => x.id === id)!; if (e.status === 'available') e.status = 'maintenance'; await this.save() }
-  async upload(full: Blob, thumb: Blob) { const id = uid(); await kv.set(`img-${id}`, full); await kv.set(`img-${id}_t`, thumb); return { key: id, thumb: `${id}_t` } }
+  async upload(full: Blob, thumb: Blob): Promise<{ key: string; thumb: string }> { const id = uid(); await kv.set(`img-${id}`, full); await kv.set(`img-${id}_t`, thumb); return { key: id, thumb: `${id}_t` } }
   async addMedia(eq: string, u: { key: string; thumb: string }) { this.manager(); this.db.equipment.find(x => x.id === eq)!.media.push({ id: uid(), object_key: u.key, thumb_key: u.thumb }); await this.save() }
-  async removeMedia(id: string) { this.manager(); for (const e of this.db.equipment) e.media = e.media.filter(m => m.id !== id); await this.save() }
+  async removeMedia(id: string, _u?: { key: string; thumb: string }) { this.manager(); for (const e of this.db.equipment) e.media = e.media.filter(m => m.id !== id); await this.save() }
   async url(key: string) {
     if (key.startsWith('./') || key.startsWith('data:')) return key
     if (!this.urls.has(key)) { const b = await kv.get<Blob>(`img-${key}`); if (!b) return fail('bad_media'); this.urls.set(key, URL.createObjectURL(b)) }
