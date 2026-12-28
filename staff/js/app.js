@@ -4175,7 +4175,7 @@ async function viewDeliv(view) {
     sb.from('courier_location').select('*')]);
   if (currentRoute() !== 'deliv') return;
   const ALL = J || [], dToday = j => j.status === 'delivered' && todayIL(new Date(j.delivered_at)) === tday, openJ = j => !['delivered', 'cancelled'].includes(j.status);
-  const A = ALL.filter(j => (openJ(j) && !isFuture(j)) || todayIL(new Date(j.updated_at)) === tday), C = Object.entries(N).filter(([, p]) => p.role === 'courier' && p.active);
+  const A = ALL.filter(j => j.status !== 'cancelled' && ((openJ(j) && !isFuture(j)) || todayIL(new Date(j.updated_at)) === tday)), C = Object.entries(N).filter(([, p]) => p.role === 'courier' && p.active);
   const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'עכשיו' : m < 60 ? `לפני ${m} דק׳` : `לפני ${Math.round(m / 60)} שע׳`; };
   const late = ALL.filter(jobLate).length, nocour = ALL.filter(j => j.status === 'ready' && !j.courier_id).length, failed = A.filter(j => j.status === 'failed').length;
   const got = A.filter(dToday).reduce((t, j) => t + (+j.cash_collected || 0), 0), left = A.filter(openJ).reduce((t, j) => t + (+j.cash_due || 0), 0);
