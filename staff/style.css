@@ -695,3 +695,5 @@ dialog .retrow .list,dialog form>.list{gap:12px}
 .dfold{border-top:1px solid var(--line)}.dfold:first-child{border-top:0}.dfold>summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:700;cursor:pointer;list-style:none}
 .dfold>summary::-webkit-details-marker{display:none}.dfold>summary::after{content:"⌄";color:var(--brand-strong);font-size:1.2rem}.dfold[open]>summary::after{content:"⌃"}.dfold.ok>summary{color:#14532D}
 .dred{border:2px solid #B91C1C}.dred h3{color:#B91C1C}.dq .drow{padding-bottom:4px}
+.brbadge{display:inline-block;background:#DBEAFE;color:#1E3A8A;font-weight:700;border-radius:999px;padding:3px 10px;font-size:.9rem;width:fit-content}.brbadge.big{font-size:1.05rem;padding:8px 14px;margin:0}
+.exttoggle.brtoggle{border-color:#1D4ED8;color:#1E3A8A}.exttoggle.brtoggle:has(input:checked){background:#EFF6FF;border-color:#1D4ED8}.exttoggle.brtoggle input{accent-color:#1D4ED8}

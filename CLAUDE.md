@@ -125,6 +125,7 @@ RPC: `open_dm`, `chat_unread`, `is_chat_member`. טריגרים: `chat_notify` (
 מנהל: `tal`. אחראית משמרת (`lead`): `yarden` – משימות, הודעות, טיפול בדיווחים; בלי סידור/דוחות/הזמנות/עובדים. עובדת: `lin`. משתמש נסתר לתצוגה כעובד: `demo` (`profiles.hidden`). שם משתמש נשמר כאימייל `<username>@staff.feedback-pets.app`.
 
 ## פתוח
+- **"🏪 לסניף" ו"שינוי יעד" (TEST בלבד, ממתין לאישור העלאה):** מיגרציה `supabase/pending/052_destination.sql` (עמודת `to_branch` ב-`shipments` וב-`delivery_jobs`; RPC `shipment_destination`, מנהל בלבד). בטופס: `sbrq`/`sto`; `brTag`, `wazeOf`, `destDialog`. יעד סניף = המיקום השמור של הסניף, ולכן נכנס לסדר העצירות בלי חיפוש כתובת. אחרי "הוכן" משתנה רק המשימה; רשומת המחסן נעולה. בדיקות: `supabase/tests/destination.sql`. סדר העלאה: SQL ← אפליקציה.
 - **זיהוי מוצרים מהחשבונית (TEST בלבד, ממתין לאישור העלאה):** מיגרציה `supabase/pending/049_receipt_items.sql` (`product_aliases`, `product_alias_log`, `shipment_items`; כתיבה רק ב-RPC: `items_save`, `item_resolve`, `item_qty`, `alias_set`, `aliases_import`), מנוע `staff/js/match.js` (`itemKey` חייב להיות זהה ל-`item_key` ב-SQL), מסך מנהל `pmatch`, `itemsBox` במשלוח, `paperBox` חותך את הפתק, `ocr-receipt` מחזיר גם `items`. הצילום הוא מקור האמת; סתירה במותג/משקל/חיה/רפואי = לא מוצע; לא חוסם הכנה; כמות מוצר ≠ מספר חבילות. סדר העלאה: SQL ← פונקציה ← אפליקציה.
   חסר: בדיקה על חשבוניות חדשות (צריך צילומים + אישור להפעיל זמנית את `ocr-items-test`), וקובץ מוצרים מהקופה (הקובץ שבידינו הוא ייצוא מהאתר, השמות בו שונים מהחשבונית).
 - סידור השבוע לא פורסם → תזכורות משמרת לא נשלחות עד פרסום.
