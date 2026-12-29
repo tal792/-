@@ -1,3 +1,4 @@
+-- הוחל בייצור 29.12 אחרי אישור המשתמש.
 -- פידבק – משלוח לסניף ("🏪 לסניף") ושינוי יעד ע"י מנהל, לפני או אחרי "הוכן". רשומת מחסן שהוכנה נשארת נעולה, משתנה רק משימת השליח.
 alter table public.shipments add column to_branch smallint references public.branches(id) on delete set null;
 alter table public.delivery_jobs add column to_branch smallint references public.branches(id) on delete set null;
