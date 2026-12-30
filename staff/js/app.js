@@ -4043,6 +4043,7 @@ async function viewCourier(view) {
   const t0 = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
   const [ALL, { data: OR }, { data: D }] = await Promise.all([myJobs(), sb.from('returns').select('*, s:shipments(customer_name, phone, city, address)').eq('courier_id', me.id).eq('status', 'pending').order('id'), sb.from('delivery_jobs').select('id,customer_name,delivered_at,cash_collected,packages').eq('courier_id', me.id).eq('status', 'delivered').gte('delivered_at', t0).order('delivered_at', { ascending: false })]);
   if (currentRoute() !== 'home') return;
+  ALL.sort((a, b) => !!jobLate(a) - !!jobLate(b));  // קודם המשלוחים של היום, אחריהם מה שנשאר מימים קודמים
   let skip = [];
   const nx0 = ALL.find(j => !isFuture(j) && j.status !== 'failed'); const urls = nx0?.photos?.length ? await photoUrls(nx0.photos) : {}; if (currentRoute() !== 'home') return; try { skip = JSON.parse(sessionStorage.getItem('skip-jobs') || '[]'); } catch {}
   const J0 = ALL.filter(j => !isFuture(j)), F = ALL.filter(isFuture).sort((a, b) => a.delivery_date.localeCompare(b.delivery_date));
@@ -4165,13 +4166,15 @@ async function viewHist(view) {
   view.querySelectorAll('[data-job]').forEach(b => b.onclick = () => openJob(+b.dataset.job));
 }
 
+let routeLate = false;  // ברירת מחדל: כל יום ליומו, רק המשלוחים של היום
 async function viewRoute(view) {
   let [J, { data: R }] = await Promise.all([myJobs(), sb.from('courier_routes').select('*').eq('courier_id', me.id).maybeSingle()]);
   if (currentRoute() !== 'route') return;
-  R ||= {}; J = J.filter(j => j.status !== 'failed' && !isFuture(j)); const late = J.filter(jobLate).length;
+  R ||= {}; J = J.filter(j => j.status !== 'failed' && !isFuture(j)); const late = J.filter(jobLate).length, rest = !routeLate && late < J.length ? J.filter(jobLate) : [];  // לא במסלול: נשמרים בסוף
+  J = J.filter(j => !rest.includes(j));
   view.innerHTML = `<section class="card"><div class="row"><h2>🗺️ תכנון מסלול</h2><button class="ghost" id="rback">→ חזרה</button></div>
     ${['start', 'end'].map(k => `<label for="r${k}">${k === 'start' ? '🟢 נקודת יציאה' : '🏁 נקודת חזרה'}<div class="row"><input id="r${k}" style="flex:1" value="${esc(R[k + '_label'] || '')}" placeholder="כתובת או מיקום נוכחי"><button type="button" class="ghost" data-here="${k}">📍 כאן</button></div></label>`).join('')}
-    ${late && late < J.length ? `<label class="check" for="rlate"><input type="checkbox" id="rlate" checked> לכלול גם ${late} משלוחים שנשארו פתוחים מימים קודמים</label>` : ''}
+    ${late && late < J.length + rest.length ? `<label class="check" for="rlate"><input type="checkbox" id="rlate" ${routeLate ? 'checked' : ''}> לכלול גם ${late} משלוחים שנשארו פתוחים מימים קודמים</label>` : ''}
     <button class="btn block" id="rplan">✨ חישוב סדר עצירות</button><p class="muted" id="rinfo" style="margin:0">${R.distance_m ? `חישוב אחרון: ${(R.distance_m / 1000).toFixed(1)} ק״מ · כ-${Math.round(R.duration_s / 60)} דק׳ נסיעה (הערכה)` : ''}</p>
     <div id="rmap" class="rmap"></div></section>
     <section class="card"><h3>סדר העצירות</h3><div class="list" id="rlist">${J.map((j, i) => `<div class="item" style="cursor:default"><span class="stopn">${i + 1}</span><span class="who"><b>${esc(j.customer_name || '#' + j.shipment_id)}</b><span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.lat != null ? '' : cityPoint(j) ? ' · מיקום משוער לפי היישוב' : ' · עוד לא מוקם במפה'}${jobLate(j) ? ` · <b class="bad">מיום ${ddm(j.delivery_date)}</b>` : ''}</span></span>
@@ -4181,14 +4184,15 @@ async function viewRoute(view) {
   const pt = { start: R.start_lat != null ? { lat: R.start_lat, lng: R.start_lng } : null, end: R.end_lat != null ? { lat: R.end_lat, lng: R.end_lng } : null };
   view.querySelectorAll('[data-here]').forEach(b => b.onclick = async () => { info('מאתר מיקום…'); const g = await gpsNow(); if (!g) return info('לא התקבל מיקום – בדקו הרשאת מיקום');
     pt[b.dataset.here] = g; q('r' + b.dataset.here).value = 'מיקום נוכחי'; info('✓ נשמר'); });
-  const save = order => Promise.all(order.map((j, i) => sb.rpc('delivery_patch', { p_job: j.id, p_order: i + 1 })));
+  if (q('rlate')) q('rlate').onchange = () => { routeLate = q('rlate').checked; renderView(); };
+  const save = order => Promise.all([...order, ...rest].map((j, i) => sb.rpc('delivery_patch', { p_job: j.id, p_order: i + 1 })));
   const move = async (i, d) => { const o = [...J]; [o[i], o[i + d]] = [o[i + d], o[i]]; await save(o); renderView(); };
   view.querySelectorAll('[data-up]').forEach(b => b.onclick = () => move(+b.dataset.up, -1));
   view.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => move(+b.dataset.dn, 1));
   q('rplan').onclick = async () => {
     for (const k of ['start', 'end']) { const v = q('r' + k).value.trim(); if (v && v !== 'מיקום נוכחי' && v !== R[k + '_label']) pt[k] = await geocode(v); }
     if (!pt.start) return info('צריך נקודת יציאה (כתובת או 📍 כאן)'); pt.end ||= pt.start;
-    q('rplan').disabled = true; const T = q('rlate') && !q('rlate').checked ? J.filter(j => !jobLate(j)) : J, at = new Map(); let n = 0;
+    q('rplan').disabled = true; const T = J, at = new Map(); let n = 0;
     for (const j of T) { info(`מאתר כתובות במפה… ${++n} מתוך ${T.length}`); const g = jobAddr(j) ? await locateJob(j) : null; if (!view.isConnected || !q('rplan')) return;
       if (g) at.set(j.id, g); if (g?.exact && j.lat == null) await sb.rpc('delivery_patch', { p_job: j.id, p_lat: g.lat, p_lng: g.lng }); }
     q('rplan').disabled = false;
