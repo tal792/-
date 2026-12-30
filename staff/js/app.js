@@ -3896,6 +3896,31 @@ async function geocode(q) {
   try { const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=il&limit=1&accept-language=he&q=' + encodeURIComponent(q))).json();
     return r[0] ? { lat: +r[0].lat, lng: +r[0].lon } : null; } catch { return null; }
 }
+// מיקום עצירה לסידור המסלול. כתובת שלא נמצאה במפה מקבלת את מרכז היישוב, כדי שתשובץ באזור הנכון ולא תיזרק לסוף.
+// מיקום משוער משמש רק לסדר ולא נשמר במשימה, כדי שהניווט ימשיך לפי הכתובת עצמה
+const geoCache = () => { try { return JSON.parse(localStorage.getItem('geo-places') || '{}'); } catch { return {}; } };
+const cityKey = c => (c || '').replace(/\s+/g, ' ').trim();
+const cityPoint = j => geoCache()[cityKey(j.city || j.address)] || null;
+const streetOf = a => (a || '').replace(/\(.*$/, '').replace(/\/\s*[\dא-ת]+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim();
+const kmBetween = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 94);
+let geoAt = 0;
+async function geoSlow(q) { const w = geoAt + 1100 - Date.now(); if (w > 0) await new Promise(r => setTimeout(r, w)); const g = await geocode(q); geoAt = Date.now(); return g; }  // עד בקשה אחת בשנייה
+async function locateCity(name) {
+  const k = cityKey(name); if (!k) return null; const C = geoCache(); if (C[k]) return C[k];
+  let g = await geoSlow(k);
+  if (!g) { const P = await loadPlaces(), [b] = bestH(k, Object.keys(P).filter(x => x[0] !== '_'), 0.7, new Set(P._near || [])); if (b && b !== k) g = await geoSlow(b); }  // שגיאת כתיב בשם היישוב
+  if (g) try { localStorage.setItem('geo-places', JSON.stringify({ ...geoCache(), [k]: g })); } catch {}
+  return g;
+}
+async function locateJob(j) {  // { lat, lng, exact } או null
+  if (j.to_branch && j.lat != null) return { lat: j.lat, lng: j.lng, exact: true };  // המיקום השמור של הסניף
+  const mid = await locateCity(j.city || j.address);
+  if (j.lat != null) return mid && kmBetween(j, mid) > 12 ? { ...mid, exact: false } : { lat: j.lat, lng: j.lng, exact: true };
+  const st = j.city ? streetOf(j.address) : '';
+  if (st) for (const q of new Set([st, st.replace(/\d+\s*$/, '').trim()])) { if (!q) continue; const g = await geoSlow(q + ', ' + cityKey(j.city));
+    if (g && (!mid || kmBetween(g, mid) <= 12)) return { ...g, exact: q === st }; }
+  return mid ? { ...mid, exact: !j.address || !j.city } : null;
+}
 // שיתוף מיקום – רק כשהשליח הפעיל "משמרת שליחויות" והאפליקציה פתוחה (אפליקציית אינטרנט לא יכולה לשדר ברקע)
 let locWatch = null, locLast = 0;
 const sharing = () => { try { return localStorage.getItem('share-loc') === '1'; } catch { return false; } };
@@ -4143,12 +4168,13 @@ async function viewHist(view) {
 async function viewRoute(view) {
   let [J, { data: R }] = await Promise.all([myJobs(), sb.from('courier_routes').select('*').eq('courier_id', me.id).maybeSingle()]);
   if (currentRoute() !== 'route') return;
-  R ||= {}; J = J.filter(j => j.status !== 'failed' && !isFuture(j));
+  R ||= {}; J = J.filter(j => j.status !== 'failed' && !isFuture(j)); const late = J.filter(jobLate).length;
   view.innerHTML = `<section class="card"><div class="row"><h2>🗺️ תכנון מסלול</h2><button class="ghost" id="rback">→ חזרה</button></div>
     ${['start', 'end'].map(k => `<label for="r${k}">${k === 'start' ? '🟢 נקודת יציאה' : '🏁 נקודת חזרה'}<div class="row"><input id="r${k}" style="flex:1" value="${esc(R[k + '_label'] || '')}" placeholder="כתובת או מיקום נוכחי"><button type="button" class="ghost" data-here="${k}">📍 כאן</button></div></label>`).join('')}
+    ${late && late < J.length ? `<label class="check" for="rlate"><input type="checkbox" id="rlate" checked> לכלול גם ${late} משלוחים שנשארו פתוחים מימים קודמים</label>` : ''}
     <button class="btn block" id="rplan">✨ חישוב סדר עצירות</button><p class="muted" id="rinfo" style="margin:0">${R.distance_m ? `חישוב אחרון: ${(R.distance_m / 1000).toFixed(1)} ק״מ · כ-${Math.round(R.duration_s / 60)} דק׳ נסיעה (הערכה)` : ''}</p>
     <div id="rmap" class="rmap"></div></section>
-    <section class="card"><h3>סדר העצירות</h3><div class="list" id="rlist">${J.map((j, i) => `<div class="item" style="cursor:default"><span class="stopn">${i + 1}</span><span class="who"><b>${esc(j.customer_name || '#' + j.shipment_id)}</b><span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.lat == null ? ' · לא מוקם במפה' : ''}</span></span>
+    <section class="card"><h3>סדר העצירות</h3><div class="list" id="rlist">${J.map((j, i) => `<div class="item" style="cursor:default"><span class="stopn">${i + 1}</span><span class="who"><b>${esc(j.customer_name || '#' + j.shipment_id)}</b><span>${esc(jobAddr(j)) || '⚠️ חסרה כתובת'}${j.lat != null ? '' : cityPoint(j) ? ' · מיקום משוער לפי היישוב' : ' · עוד לא מוקם במפה'}${jobLate(j) ? ` · <b class="bad">מיום ${ddm(j.delivery_date)}</b>` : ''}</span></span>
       <button class="ghost" data-up="${i}" aria-label="למעלה" ${i ? '' : 'disabled'}>▲</button><button class="ghost" data-dn="${i}" aria-label="למטה" ${i < J.length - 1 ? '' : 'disabled'}>▼</button></div>`).join('') || '<p class="muted" style="margin:0">אין משלוחים פתוחים</p>'}</div></section>`;
   const q = id => view.querySelector('#' + id), info = m => (q('rinfo').textContent = m);
   q('rback').onclick = () => goTo('home');
@@ -4162,23 +4188,25 @@ async function viewRoute(view) {
   q('rplan').onclick = async () => {
     for (const k of ['start', 'end']) { const v = q('r' + k).value.trim(); if (v && v !== 'מיקום נוכחי' && v !== R[k + '_label']) pt[k] = await geocode(v); }
     if (!pt.start) return info('צריך נקודת יציאה (כתובת או 📍 כאן)'); pt.end ||= pt.start;
-    for (const j of J) if (j.lat == null && jobAddr(j)) { info('מאתר כתובות במפה…'); const g = await geocode(jobAddr(j)); await new Promise(r => setTimeout(r, 1100));
-      if (g) { j.lat = g.lat; j.lng = g.lng; await sb.rpc('delivery_patch', { p_job: j.id, p_lat: g.lat, p_lng: g.lng }); } }
-    const S = J.filter(j => j.lat != null), miss = J.length - S.length;
+    q('rplan').disabled = true; const T = q('rlate') && !q('rlate').checked ? J.filter(j => !jobLate(j)) : J, at = new Map(); let n = 0;
+    for (const j of T) { info(`מאתר כתובות במפה… ${++n} מתוך ${T.length}`); const g = jobAddr(j) ? await locateJob(j) : null; if (!view.isConnected || !q('rplan')) return;
+      if (g) at.set(j.id, g); if (g?.exact && j.lat == null) await sb.rpc('delivery_patch', { p_job: j.id, p_lat: g.lat, p_lng: g.lng }); }
+    q('rplan').disabled = false;
+    const S = T.filter(j => at.has(j.id)), miss = T.length - S.length, near = S.filter(j => !at.get(j.id).exact).length;
     if (!S.length) return info('אין כתובות שזוהו במפה – אפשר לסדר ידנית');
     info('מחשב מסלול לפי כבישים…');
     try {
-      const c = [pt.start, ...S, pt.end].map(p => `${p.lng},${p.lat}`).join(';');
+      const c = [pt.start, ...S.map(j => at.get(j.id)), pt.end].map(p => `${p.lng},${p.lat}`).join(';');
       const r = await (await fetch(`https://router.project-osrm.org/trip/v1/driving/${c}?source=first&destination=last&roundtrip=false&overview=false`)).json();
       if (r.code !== 'Ok') throw 0;
       const order = S.map((j, i) => [j, r.waypoints[i + 1].waypoint_index]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
-      await save([...order, ...J.filter(j => j.lat == null)]);
+      await save([...order, ...J.filter(j => !at.has(j.id))]);
       await sb.from('courier_routes').upsert({ courier_id: me.id, start_lat: pt.start.lat, start_lng: pt.start.lng, start_label: q('rstart').value, end_lat: pt.end.lat, end_lng: pt.end.lng, end_label: q('rend').value || q('rstart').value,
         distance_m: Math.round(r.trips[0].distance), duration_s: Math.round(r.trips[0].duration), updated_at: new Date().toISOString() });
-      toast(`✓ מסלול מוצע: ${(r.trips[0].distance / 1000).toFixed(1)} ק״מ${miss ? ` · ${miss} בלי מיקום – בסוף` : ''}`); renderView();
+      toast(`✓ מסלול מוצע: ${(r.trips[0].distance / 1000).toFixed(1)} ק״מ${near ? ` · ${near} לפי היישוב` : ''}${miss ? ` · ${miss} בלי מיקום, בסוף` : ''}`); renderView();
     } catch { info('שירות המסלולים לא זמין כרגע – אפשר לסדר ידנית עם ▲▼'); }
   };
-  drawMap(q('rmap'), [...(pt.start ? [{ ...pt.start, label: '🟢', cls: 'st' }] : []), ...J.map((j, i) => ({ lat: j.lat, lng: j.lng, label: String(i + 1) }))]);
+  drawMap(q('rmap'), [...(pt.start ? [{ ...pt.start, label: '🟢', cls: 'st' }] : []), ...J.map((j, i) => ({ ...(j.lat != null ? { lat: j.lat, lng: j.lng } : cityPoint(j) || {}), label: String(i + 1) }))]);
 }
 
 // מנהל: שליחים לפי ימים. k = yest/today/tom/תאריך, או late (פתוחים מימים קודמים) / nocour (בלי שליח)
