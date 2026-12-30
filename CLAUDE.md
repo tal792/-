@@ -128,6 +128,7 @@ RPC: `open_dm`, `chat_unread`, `is_chat_member`. טריגרים: `chat_notify` (
 מנהל: `tal`. אחראית משמרת (`lead`): `yarden` – משימות, הודעות, טיפול בדיווחים; בלי סידור/דוחות/הזמנות/עובדים. עובדת: `lin`. משתמש נסתר לתצוגה כעובד: `demo` (`profiles.hidden`). שם משתמש נשמר כאימייל `<username>@staff.feedback-pets.app`.
 
 ## פתוח
+- **התראה על משלוחים שלא נמסרו (TEST בלבד, ממתין לאישור העלאה):** `supabase/pending/053_undelivered.sql`, `remind_undelivered` + pg_cron ב-19:00 (לא בשבת): לכל שליח כמה נשארו פתוחים, למנהל סיכום לפי שליח. אין שינוי באפליקציה. בדיקות: `supabase/tests/undelivered.sql`.
 - **זיהוי מוצרים מהחשבונית (TEST בלבד, ממתין לאישור העלאה):** מיגרציה `supabase/pending/049_receipt_items.sql` (`product_aliases`, `product_alias_log`, `shipment_items`; כתיבה רק ב-RPC: `items_save`, `item_resolve`, `item_qty`, `alias_set`, `aliases_import`), מנוע `staff/js/match.js` (`itemKey` חייב להיות זהה ל-`item_key` ב-SQL), מסך מנהל `pmatch`, `itemsBox` במשלוח, `paperBox` חותך את הפתק, `ocr-receipt` מחזיר גם `items`. הצילום הוא מקור האמת; סתירה במותג/משקל/חיה/רפואי = לא מוצע; לא חוסם הכנה; כמות מוצר ≠ מספר חבילות. סדר העלאה: SQL ← פונקציה ← אפליקציה.
   חסר: בדיקה על חשבוניות חדשות (צריך צילומים + אישור להפעיל זמנית את `ocr-items-test`), וקובץ מוצרים מהקופה (הקובץ שבידינו הוא ייצוא מהאתר, השמות בו שונים מהחשבונית).
 - סידור השבוע לא פורסם → תזכורות משמרת לא נשלחות עד פרסום.
